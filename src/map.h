@@ -1,0 +1,117 @@
+// Shared state of RE5 Intel Map. game.cpp reads the game on its update thread after each minimap draw,
+// overlay.cpp draws on the render thread, main.cpp owns settings, input and the D3D9 hooks.
+#pragma once
+#include <windows.h>
+#include <d3d9.h>
+#include <cstdint>
+#include <cstring>
+#include "items.h"
+
+#define THISCALL __attribute__((thiscall))
+extern const char *const kVersion;
+
+// ---- Settings (main.cpp) ----
+// Auto: Korean when Windows' UI language is Korean, else English. Korean also needs a Hangul font (korean_font()).
+enum Language : uint8_t { LanguageAuto, LanguageEnglish, LanguageKorean };
+// Markers drawn where the thing is in the 3D view: BSAA emblems, score stars and the 50 museum treasures.
+enum WorldMarkerMode { WorldOff, WorldAll, WorldMissing };
+enum TreasureHighlight { TreasuresOff, TreasuresNeverObtained, TreasuresNotHeld };
+struct Settings {
+    bool enabled = true, names = true, offMap = true, randomCrates = true, developer = false;
+    bool diagnosticLog = false; // log record changes and vanished items (finding where the game keeps treasure records)
+    bool checkpoints = false, doors = false, events = false; // scenario area quads (developer settings)
+    bool examine = true, devices = true;                     // examine spots (?) and important interactions (!)
+    bool emblems = true;   // BSAA emblems
+    bool enemies = true;   // living enemies as red crosses
+    WorldMarkerMode worldMarkers = WorldAll; // in the 3D view; WorldMissing: treasure kinds still missing (newTreasures rule)
+    float worldRange = 30;                   // meters
+    TreasureHighlight newTreasures = TreasuresOff; // treasure names in pink: kinds never obtained, or not held now
+    bool merceBonuses = true; // The Mercenaries: time bonuses (hourglasses) and combo bonuses
+    bool chapterStats = true; // time, accuracy, kills and deaths of the chapter under the minimap
+    bool gpsNoise = true; // keep markers while the minimap shows GPS UNAVAILABLE
+    bool show[CategoryCount] = {true, true, true, true, true, true, true, true};
+    Language language = LanguageEnglish; // item names, the settings panel and the texts under the minimap
+    float markerSize = 5, nameSize = 14, guiScale = 0; // guiScale 0 = the 1280x720 HUD layout at 16:9, centered like the game
+};
+static const float kMinMarker = 2, kMaxMarker = 20, kMinName = 8, kMaxName = 36, kMaxGuiScale = 10;
+static const float kMinWorldRange = 5, kMaxWorldRange = 200; // meters
+Settings current();
+void set_settings(const Settings &s);
+void save_settings();
+void close_panel();
+const char *panel_key_name();
+void log_line(const char *line);
+struct ImFont;
+ImFont *korean_font(); // null when no Hangul font was found in the Windows Fonts folder
+float overlay_frame_ms(); // render-thread cost of the last overlay frame
+void back_buffer_size(int &width, int &height); // developer panel: compared with ImGui's display size
+
+// ---- Memory access ----
+bool readable(const void *p, size_t n);
+void readable_cache_reset(); // call once per frame on each thread that uses readable()
+template <typename T> static T get(const BYTE *base, unsigned offset) {
+    T v;
+    memcpy(&v, base + offset, sizeof v);
+    return v;
+}
+
+// ---- Snapshot (game.cpp) ----
+enum MarkerKind : uint8_t { KindItem, KindCrate, KindRandomCrate, KindEmblem, KindScoreStar, KindPuzzle, KindCoop, KindTimeBonus, KindEnemy };
+// emblem: id = emblem number - 1 (-1 unknown); puzzle: id = the first item it still takes, more = how many others
+// source: developer label for important interactions, the object's class name (game data, never freed)
+struct Marker { float x, y, wx, wy, wz; int id; MarkerKind kind; bool otherFloor; uint8_t more; const char *source; uint32_t action; }; // action: developer, vtable
+struct NearObject { const char *name; float distance, x, y; }; // developer list, to identify objects such as emblems
+// Scenario areas (sScenario tasks): the next checkpoint, area doors and event triggers as floor quads; examine spots and
+// devices (action-button message and script tasks) as icons.
+enum AreaKind : uint8_t { AreaCheckpoint, AreaDoor, AreaEvent, AreaExamine, AreaDevice }; // the last two are drawn as icons
+struct Area { float x[4], y[4]; AreaKind kind; bool otherFloor, besideBreakable, hitOn; int sceNo, argSceNo, boot, status, taskStatus; };
+static const int kMaxMarkers = 384, kMaxObjects = 8, kMaxIds = 64, kMaxAreas = 160;
+struct Snapshot {
+    DWORD tick;
+    float left, top, right, bottom, layoutScale, zoom, rotation; // minimap rectangle in 1280x720 HUD units
+    int floor, units, markerCount, playerCount, setItemCount, hiddenCount, objectCount, idCount, areaCount, scenario, unavailable;
+    float captureMs; // game-thread cost of building this snapshot
+    bool noise;               // GPS UNAVAILABLE: markers are relative to the player
+    float originX, originY;   // subtracted from minimap offsets (the player's offset while noise is shown)
+    bool viewValid;           // viewProj: the camera's view * projection (geometry.h project_view)
+    float viewProj[16], playerWorld[3];
+    bool hasPlayer;           // developer: the local player as projected here
+    float playerX, playerY, aheadX, aheadY; // aheadX/Y: a point in front of the player (facing, during GPS noise)
+    int mapObjects;           // developer: distinct minimap objects drawing in the last second
+    int chapter;              // 0 = 1-1, 1 = 1-2, ... (-1 unknown)
+    int chapterEmblems, chapterFound, emblemTotal, emblemFoundTotal;
+    int stage;                // sNNN number; BSAA emblems belong to the story stages (s1xx-s3xx, s5xx)
+    int holderCount; // developer: objects with a link pair, matched to hidden container items
+    int boxCount, boxesWithContent; // developer: treasure boxes, and those whose contents were read
+    int scoreStars, scoreStarsHidden, scoreStarsParented; // Lost in Nightmares: shoot-to-collect score stars present here
+    // The chapter so far (cGameInfo mTempChap), one entry per player; the local player's is shown.
+    struct ChapterStats { bool valid, timing; int deaths, kills, shots, hits; float time; } stats[2];
+    bool rankValid;           // the chapter rank so far by the game's own table (rank.h): 0 S ... 3 C, grades per category
+    int rank, rankGrades[4];
+    bool treasuresValid;      // treasure bits in items.h kTreasureTypes order: ever obtained (includes held), held now
+    uint32_t treasuresObtained[2], treasuresHeld[2];
+    int localPlayer, ownStats; // ownStats: the stats entry of the character played
+    // The Mercenaries: score so far, its rank (0 = SS ... 5 = D) and the score the next rank needs (-1 at SS).
+    struct Mercenaries { bool valid; int score, rank, next; } merce;
+    Marker markers[kMaxMarkers];
+    Area areas[kMaxAreas];
+    NearObject objects[kMaxObjects];
+    int ids[kMaxIds], idCounts[kMaxIds];
+    BYTE *map;
+};
+void read_snapshot(Snapshot &out);
+enum CaptureProblem { CaptureNotCalled, CaptureOk, CaptureNoViewport, CaptureNoUnits, CaptureNoPlayer };
+int capture_problem();
+
+// Item names as cells of the game's message font, in whatever language the game is running.
+static const int kNameGlyphs = 40;
+struct ItemName { int count; uint16_t cell[kNameGlyphs]; uint8_t advance[kNameGlyphs]; };
+bool item_name(int id, ItemName &out);
+BYTE *message_font_texture(); // rTexture of the message font, or null
+
+bool game_anchors_match();
+bool install_map_hook();
+
+// ---- Overlay (overlay.cpp); draw_overlay runs between ImGui::NewFrame and ImGui::Render ----
+bool overlay_wanted(bool panelOpen);
+void draw_overlay(IDirect3DDevice9 *device, bool panelOpen);

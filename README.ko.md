@@ -1,0 +1,107 @@
+# RE5 Intel Map — Resident Evil 5
+
+[English](README.md) | 한국어
+
+<img src="docs/logo.png" alt="RE5 Intel Map" width="320">
+
+**RE5 정보 지도** — Resident Evil 5 PC판(Steam)의 미니맵에 주변 아이템과 아이템이 든 상자를 표시하는 ASI 모드입니다.
+
+- 바닥의 아이템과 상자 속 내용물을 분류별 색·모양과 아이템 이름으로 표시합니다.
+- 조사할 수 있는 곳은 흰 `?`, 퍼즐·장치·협력 동작은 주황 `!`로 표시합니다.
+- 미니맵에 적, BSAA 엠블럼, 스코어 스타를 표시하고, 엠블럼과 도전 과제 보물은 게임 화면 속 위치에도 표시합니다.
+- 미니맵 아래에 이번 챕터의 시간·명중률·처치·사망과 랭크를 보여 줍니다(용병 모드: 점수와 랭크).
+- 본편, 로스트 인 나이트메어, 디스퍼레이트 이스케이프, 용병 모드에서 작동합니다.
+
+## 표시
+
+| 모양 | 분류 | 예 |
+|---|---|---|
+| ◆ 파랑 | 무기 | 총, 나이프, 수류탄 |
+| ▲ 주황 | 탄약 | 각종 탄약 |
+| ✚ 초록 | 회복 | 허브, 구급 스프레이, 계란 |
+| ● 금색 | 보물 | 금화·은화, 보석, 금괴 |
+| ⬢ 빨강 | 열쇠 | 열쇠, 카드 키 |
+| ▼ 하늘 | 특수 | 아머, 석판 지도 |
+| `T` 초록 | 시간 보너스 | 용병 모드: 부수면 시간이 늘어나는 모래시계 |
+| `C` 노랑 | 콤보 보너스 | 용병 모드: 콤보 시간 연장 |
+| ▮ 분홍 | 파일 | 문서 |
+| ✕ 빨강 | 적 | 살아 있는 적 |
+| □ 색 사각형 | 상자(내용 고정) | 안의 아이템 색·이름 |
+| □ 흰 사각형 | 상자(내용 무작위) | 부술 때 결정 |
+| ★ 파랑 | BSAA 엠블럼 | 쏘아서 모으는 엠블럼. 찾은 수는 미니맵 아래에 표시 |
+| ★ 금색 | 스코어 스타 | 로스트 인 나이트메어에서 쏘아서 모으는 별 |
+
+## 설치
+
+1. 게임을 종료합니다.
+2. 게임 폴더에 ASI 로더(`dinput8.dll`)가 있어야 합니다([RE5Fix](https://github.com/Lyall/RE5Fix)와 같은 방식). 없다면 [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases)의 `dinput8.dll`을 `re5dx9.exe`가 있는 게임 폴더에 복사합니다.
+3. [Releases](https://github.com/eggu/resident-evil-5-intel-map/releases/latest)에서 `RE5-Intel-Map-<버전>.zip`을 받아 압축을 풉니다. `Source code`는 설치 파일이 아닙니다.
+4. `RE5.AnnotatedMap.asi`와 `RE5.AnnotatedMap.ini`를 `re5dx9.exe`가 있는 게임 폴더에 복사합니다.
+
+게임 폴더는 Steam 라이브러리에서 게임을 오른쪽 클릭 → **관리** → **로컬 파일 보기**로 열 수 있습니다.
+
+제거: 게임을 종료하고 `RE5.AnnotatedMap.asi`, `.ini`, `.log`를 지웁니다. 실행 파일과 세이브는 수정하지 않습니다.
+
+## 사용법
+
+- **F7**: 설정 화면을 열고 닫습니다. Esc로도 닫힙니다. 열려 있는 동안 키보드와 마우스 입력은 설정 화면으로만 갑니다.
+
+## 설정 (`RE5.AnnotatedMap.ini`)
+
+INI를 직접 편집할 때는 게임을 종료한 상태에서 하세요.
+
+| 항목 | 기본값 | 설명 |
+|---|---|---|
+| `Enabled` | `1` | 전체 표시 |
+| `ItemNames` | `1` | 아이템 이름 |
+| `EdgeArrows` | `1` | 미니맵 밖 아이템을 가장자리 화살표로 표시 |
+| `DuringGpsNoise` | `1` | 미니맵이 "GPS UNAVAILABLE"일 때도 표식 유지, 내 위치는 초록 화살표 |
+| `WorldMarkers` | `1` | 엠블럼과 도전 과제 보물을 화면 속 위치에 표시(벽 너머도 보임): `0` 끔, `1` 전부, `2` 아직 못 얻은 보물 종류만 |
+| `WorldRange` | `30` | 화면 속 표식 거리(미터, 5–200) |
+| `ChapterStats` | `1` | 미니맵 아래 챕터 시간·명중률·처치·사망과 랭크(용병 모드: 점수와 랭크) |
+| `MarkerSize` | `5` | 표식 크기(1080p 기준 픽셀, 2–20) |
+| `NameSize` | `14` | 이름 크기(1080p 기준 픽셀, 8–36) |
+| `Language` | `en` | `en`, `ko`, `auto`(Windows 언어). 한국어는 Windows에 한글 글꼴이 있어야 함 |
+| `GuiScale` | `0` | `0`이면 화면 크기에 맞춤. 표식 위치가 미니맵과 어긋날 때만 바꾸세요 |
+| `[Categories]` 각 항목 | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other` |
+| `RandomContainer` | `1` | 내용이 무작위인 상자(흰 사각형) |
+| `Emblem` | `1` | BSAA 엠블럼, 스코어 스타 |
+| `Enemy` | `1` | 적 |
+| `NewTreasures` | `0` | 보물 이름을 분홍색으로: `1` 한 번도 얻지 못한 종류, `2` 지금 갖고 있지 않은 종류(도전 과제 기준이라 판 것도 포함) |
+| `MercenariesBonus` | `1` | 시간 보너스(`T`), 콤보 보너스(`C`) |
+| `[Areas]` `Examine` · `Device` | `1` | 조사 지점(`?`), 중요 상호작용(`!`) |
+| `PanelKey` | `F7` | 설정 화면 키(`F1`–`F24`, 글자·숫자 하나). 변경 후 재실행 |
+
+## 알려진 한계
+
+- Steam판 `re5dx9.exe`(2023년 업데이트)만 지원합니다.
+- 내용이 무작위인 상자는 부수는 순간 정해지므로 미리 알 수 없습니다.
+- 적이 쓰러질 때 떨어뜨리는 아이템은 떨어진 뒤에 표시됩니다.
+- 이름이 많으면 좁은 미니맵에서 겹칠 수 있습니다. 설정 화면에서 이름을 끄거나 크기를 줄이세요.
+
+## 문제 신고
+
+[Issues](https://github.com/eggu/resident-evil-5-intel-map/issues)에 챕터·장소, 게임 언어, 스크린샷을 함께 남겨 주세요. 게임 폴더의 `RE5.AnnotatedMap.log`도 첨부하면 도움이 됩니다.
+
+## 빌드
+
+Python 3와 i686-w64-mingw32 GCC/G++가 필요합니다. Dear ImGui와 MinHook 소스가 포함되어 있습니다.
+
+```sh
+python3 build.py
+c++ -std=c++17 -I src -I build tests/test_items.cpp -o build/test_items && build/test_items
+```
+
+결과물(ASI, INI, 배포 ZIP)은 `dist/`에 만들어집니다.
+
+## 다른 지도 모드
+
+- [RE0 Annotated Map - Survivor's Notes](https://github.com/eggu/resident-evil-0-annotated-map) — 바이오하자드 0 HD 리마스터
+- [RE1 Annotated Map - Survivor's Notes](https://github.com/eggu/resident-evil-annotated-map) — 바이오하자드 1 (1996)
+- [RE1 HD Annotated Map - Survivor's Notes](https://github.com/eggu/resident-evil-hd-annotated-map) — 바이오하자드 HD 리마스터
+- [RE2 Annotated Map - Survivor's Notes](https://github.com/eggu/resident-evil-2-annotated-map) — 바이오하자드 2 (1998)
+- [RE3 Annotated Map - Survivor's Notes](https://github.com/eggu/resident-evil-3-annotated-map) — 바이오하자드 3 (1999)
+
+## 크레딧과 라이선스
+
+제작: **커트씨**. 비공식 팬 모드이며 Capcom과 관련이 없습니다. 소스 코드는 [MIT 라이선스](LICENSE)를 따릅니다. 로고는 AI 이미지 생성으로 만들었습니다. 포함된 라이브러리(Dear ImGui, MinHook)의 라이선스는 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)에 있습니다.

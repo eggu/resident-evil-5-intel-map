@@ -1,0 +1,479 @@
+// RE5 Intel Map: item markers and names on the in-game minimap of Resident Evil 5 Steam (2023 build).
+// This file owns settings, the settings panel input and the D3D9 overlay; game.cpp reads the game and
+// overlay.cpp draws.
+#include <windows.h>
+#include <d3d9.h>
+#include <dinput.h>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include "MinHook.h"
+#include "imgui.h"
+#include "imgui_impl_dx9.h"
+#include "imgui_impl_win32.h"
+#include "map.h"
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
+
+const char *const kVersion = "RE5 Intel Map 1.0.0";
+static const uintptr_t kRenderer = 0x12345d4;
+static const unsigned kRendererDevice = 0x34;
+
+static Settings settings;
+static char iniPath[MAX_PATH], logPath[MAX_PATH], panelKeyName[32] = "F7";
+static unsigned panelKey = VK_F7;
+static CRITICAL_SECTION guiLock, settingsLock;
+static LONG panel = 0;
+static HWND gameWindow;
+static WNDPROC oldWndProc;
+static bool guiReady = false, guiAttempted = false, inputReady = false;
+static float frameMs; // render thread only
+float overlay_frame_ms() { return frameMs; }
+
+void log_line(const char *line) {
+    FILE *f = fopen(logPath, "ab");
+    if (f) {
+        fprintf(f, "[%lu] %s\n", GetTickCount(), line);
+        fclose(f);
+    }
+}
+// VirtualQuery is a system call (slow under Wine) and the game walks hundreds of objects per frame, so the
+// executable's own image is always readable and other committed regions are remembered until the next
+// readable_cache_reset() (once per frame on each thread).
+static uintptr_t imageStart, imageEnd;
+struct Region { uintptr_t start, end; };
+static const int kRegionCache = 32;
+static thread_local Region regions[kRegionCache];
+static thread_local int regionCount, regionNext;
+void readable_cache_reset() { regionCount = 0; }
+bool readable(const void *p, size_t n) {
+    uintptr_t start = (uintptr_t)p, end = start + n;
+    if (!p || end < start)
+        return false;
+    if (start >= imageStart && end <= imageEnd)
+        return true;
+    for (int i = 0; i < regionCount; i++)
+        if (start >= regions[i].start && end <= regions[i].end)
+            return true;
+    MEMORY_BASIC_INFORMATION m;
+    if (!VirtualQuery(p, &m, sizeof m) || m.State != MEM_COMMIT || (m.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+        return false;
+    Region r{(uintptr_t)m.BaseAddress, (uintptr_t)m.BaseAddress + m.RegionSize};
+    regions[regionNext] = r;
+    regionNext = (regionNext + 1) % kRegionCache;
+    if (regionCount < kRegionCache)
+        regionCount++;
+    return end <= r.end;
+}
+static void find_image() {
+    BYTE *base = (BYTE *)GetModuleHandle(nullptr);
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    imageStart = (uintptr_t)base;
+    imageEnd = imageStart + nt->OptionalHeader.SizeOfImage;
+}
+
+// ---- Settings ----
+Settings current() {
+    EnterCriticalSection(&settingsLock);
+    Settings s = settings;
+    LeaveCriticalSection(&settingsLock);
+    return s;
+}
+void set_settings(const Settings &s) {
+    EnterCriticalSection(&settingsLock);
+    settings = s;
+    LeaveCriticalSection(&settingsLock);
+}
+void close_panel() { InterlockedExchange(&panel, 0); }
+const char *panel_key_name() { return panelKeyName; }
+
+static float ini_float(const char *section, const char *key, float fallback, float low, float high) {
+    char value[32];
+    GetPrivateProfileStringA(section, key, "", value, sizeof value, iniPath);
+    char *end;
+    float v = strtof(value, &end);
+    return *value && end != value && !*end && v >= low && v <= high ? v : fallback;
+}
+static bool ini_bool(const char *section, const char *key, bool fallback) {
+    return GetPrivateProfileIntA(section, key, fallback, iniPath) != 0;
+}
+static unsigned parse_key(const char *name) {
+    if ((name[0] == 'F' || name[0] == 'f') && name[1]) {
+        int n = atoi(name + 1);
+        if (n >= 1 && n <= 24)
+            return VK_F1 + n - 1;
+    }
+    if (name[0] && !name[1] && isalnum((unsigned char)name[0]))
+        return (unsigned)toupper((unsigned char)name[0]);
+    if (name[0] == '0' && (name[1] == 'x' || name[1] == 'X')) {
+        char *end;
+        unsigned long v = strtoul(name, &end, 16);
+        if (!*end && v > 0 && v < 0xff)
+            return (unsigned)v;
+    }
+    return 0;
+}
+static void load_settings() {
+    Settings s, d;
+    s.enabled = ini_bool("Map", "Enabled", d.enabled);
+    s.names = ini_bool("Map", "ItemNames", d.names);
+    s.offMap = ini_bool("Map", "EdgeArrows", d.offMap);
+    s.gpsNoise = ini_bool("Map", "DuringGpsNoise", d.gpsNoise);
+    unsigned world = GetPrivateProfileIntA("Map", "WorldMarkers", d.worldMarkers, iniPath);
+    s.worldMarkers = world <= WorldMissing ? (WorldMarkerMode)world : d.worldMarkers;
+    s.worldRange = ini_float("Map", "WorldRange", d.worldRange, kMinWorldRange, kMaxWorldRange);
+    s.markerSize = ini_float("Map", "MarkerSize", d.markerSize, kMinMarker, kMaxMarker);
+    s.nameSize = ini_float("Map", "NameSize", d.nameSize, kMinName, kMaxName);
+    s.guiScale = ini_float("Map", "GuiScale", d.guiScale, 0, kMaxGuiScale);
+    char language[8];
+    GetPrivateProfileStringA("Map", "Language", "en", language, sizeof language, iniPath);
+    s.language = !_stricmp(language, "en") ? LanguageEnglish : !_stricmp(language, "ko") ? LanguageKorean : LanguageAuto;
+    for (int c = 0; c < CategoryCount; c++)
+        s.show[c] = ini_bool("Categories", categoryNames[c], d.show[c]);
+    s.randomCrates = ini_bool("Categories", "RandomContainer", d.randomCrates);
+    s.emblems = ini_bool("Categories", "Emblem", d.emblems);
+    s.enemies = ini_bool("Categories", "Enemy", d.enemies);
+    unsigned highlight = GetPrivateProfileIntA("Categories", "NewTreasures", d.newTreasures, iniPath);
+    s.newTreasures = highlight <= TreasuresNotHeld ? (TreasureHighlight)highlight : d.newTreasures;
+    s.merceBonuses = ini_bool("Categories", "MercenariesBonus", d.merceBonuses);
+    s.chapterStats = ini_bool("Map", "ChapterStats", d.chapterStats);
+    s.checkpoints = ini_bool("Areas", "Checkpoint", d.checkpoints);
+    s.doors = ini_bool("Areas", "Door", d.doors);
+    s.events = ini_bool("Areas", "Event", d.events);
+    s.examine = ini_bool("Areas", "Examine", d.examine);
+    s.devices = ini_bool("Areas", "Device", d.devices);
+    s.developer = ini_bool("Debug", "DeveloperMode", d.developer);
+    s.diagnosticLog = ini_bool("Debug", "DiagnosticLog", d.diagnosticLog);
+    set_settings(s);
+    char key[32];
+    GetPrivateProfileStringA("Keys", "PanelKey", "F7", key, sizeof key, iniPath);
+    if (unsigned vk = parse_key(key)) {
+        panelKey = vk;
+        snprintf(panelKeyName, sizeof panelKeyName, "%s", key);
+    } else
+        log_line("Invalid PanelKey; F7 used");
+}
+void save_settings() {
+    Settings s = current();
+    char temporary[MAX_PATH];
+    snprintf(temporary, sizeof temporary, "%s.tmp", iniPath);
+    FILE *f = fopen(temporary, "wb");
+    if (!f)
+        return log_line("Could not save settings");
+    fprintf(f, "[Map]\nEnabled=%d\nItemNames=%d\nEdgeArrows=%d\nDuringGpsNoise=%d\nChapterStats=%d\n", s.enabled, s.names, s.offMap,
+            s.gpsNoise, s.chapterStats);
+    fprintf(f, "; Emblems and the 50 museum treasures where they are: 0 off, 1 all, 2 treasure kinds still missing\n"
+               "WorldMarkers=%d\n; meters, %g-%g\nWorldRange=%g\n", s.worldMarkers, kMinWorldRange, kMaxWorldRange, s.worldRange);
+    fprintf(f, "; Marker size %g-%g, name size %g-%g (pixels at 1080p; larger screens scale them like the HUD)\nMarkerSize=%g\nNameSize=%g\n",
+            kMinMarker, kMaxMarker, kMinName, kMaxName,
+            s.markerSize, s.nameSize);
+    fprintf(f, "; 0 = fit the 1280x720 HUD layout to the screen; otherwise a fixed multiplier\nGuiScale=%g\n", s.guiScale);
+    static const char *const languages[] = {"auto", "en", "ko"};
+    fprintf(f, "; en (default), ko, or auto (Korean when Windows is Korean)\nLanguage=%s\n", languages[s.language]);
+    fprintf(f, "[Categories]\n");
+    for (int c = 0; c < CategoryCount; c++)
+        fprintf(f, "%s=%d\n", categoryNames[c], s.show[c]);
+    fprintf(f, "RandomContainer=%d\nEmblem=%d\nEnemy=%d\n; 0 off, 1 never obtained, 2 not held now\nNewTreasures=%d\nMercenariesBonus=%d\n[Areas]\nCheckpoint=%d\nDoor=%d\nEvent=%d\nExamine=%d\nDevice=%d\n",
+            s.randomCrates, s.emblems, s.enemies, s.newTreasures, s.merceBonuses, s.checkpoints, s.doors, s.events, s.examine, s.devices);
+    fprintf(f, "[Keys]\nPanelKey=%s\n[Debug]\nDeveloperMode=%d\nDiagnosticLog=%d\n", panelKeyName, s.developer, s.diagnosticLog);
+    bool okay = !ferror(f);
+    if (fclose(f))
+        okay = false;
+    if (!okay || !MoveFileExA(temporary, iniPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        log_line("Settings save failed; previous INI retained");
+}
+
+// ---- Input capture while the panel is open ----
+static bool capturing() { return panel && gameWindow && GetForegroundWindow() == gameWindow; }
+typedef HRESULT(WINAPI *StateFn)(IDirectInputDevice8A *, DWORD, LPVOID);
+typedef HRESULT(WINAPI *DataFn)(IDirectInputDevice8A *, DWORD, LPDIDEVICEOBJECTDATA, LPDWORD, DWORD);
+static StateFn originalState[2];
+static DataFn originalData[2];
+template <int I> static HRESULT WINAPI input_state(IDirectInputDevice8A *d, DWORD size, LPVOID data) {
+    HRESULT hr = originalState[I](d, size, data);
+    if (SUCCEEDED(hr) && capturing() && data)
+        memset(data, 0, size);
+    return hr;
+}
+template <int I>
+static HRESULT WINAPI input_data(IDirectInputDevice8A *d, DWORD size, LPDIDEVICEOBJECTDATA data, LPDWORD count, DWORD flags) {
+    HRESULT hr = originalData[I](d, size, data, count, flags);
+    if (SUCCEEDED(hr) && capturing() && count)
+        *count = 0;
+    return hr;
+}
+static bool install_input() {
+    IDirectInput8A *di = nullptr;
+    if (FAILED(DirectInput8Create(GetModuleHandle(nullptr), DIRECTINPUT_VERSION, IID_IDirectInput8A, (void **)&di, nullptr)))
+        return false;
+    void *seenState = nullptr, *seenData = nullptr;
+    bool okay = true;
+    for (int i = 0; i < 2 && okay; i++) {
+        IDirectInputDevice8A *device = nullptr;
+        if (FAILED(di->CreateDevice(i ? GUID_SysMouse : GUID_SysKeyboard, &device, nullptr))) {
+            okay = false;
+            break;
+        }
+        void **v = *(void ***)device;
+        if (v[9] != seenState) {
+            okay = MH_CreateHook(v[9], i ? (void *)input_state<1> : (void *)input_state<0>, (void **)&originalState[i]) == MH_OK;
+            if (okay)
+                MH_QueueEnableHook(seenState = v[9]);
+        }
+        if (okay && v[10] != seenData) {
+            okay = MH_CreateHook(v[10], i ? (void *)input_data<1> : (void *)input_data<0>, (void **)&originalData[i]) == MH_OK;
+            if (okay)
+                MH_QueueEnableHook(seenData = v[10]);
+        }
+        device->Release();
+    }
+    di->Release();
+    if (okay)
+        okay = MH_ApplyQueued() == MH_OK;
+    log_line(okay ? "DirectInput keyboard and mouse capture ready" : "DirectInput capture unavailable; settings panel unavailable");
+    return okay;
+}
+static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
+    if (inputReady && guiReady && (msg == WM_KEYUP || msg == WM_KEYDOWN) && wp == panelKey)
+        return 0;
+    if (msg == WM_KILLFOCUS)
+        close_panel();
+    if (capturing()) {
+        EnterCriticalSection(&guiLock);
+        ImGui_ImplWin32_WndProcHandler(window, msg, wp, lp);
+        LeaveCriticalSection(&guiLock);
+        if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {
+            close_panel();
+            return 0;
+        }
+        if ((msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || msg == WM_INPUT || msg == WM_CHAR)
+            return 0;
+    }
+    return CallWindowProc(oldWndProc, window, msg, wp, lp);
+}
+static void poll_keys() {
+    static bool down = false;
+    bool now = !!(GetAsyncKeyState(panelKey) & 0x8000);
+    if (now && !down && GetForegroundWindow() == gameWindow)
+        InterlockedExchange(&panel, !panel);
+    down = now;
+}
+
+// ---- D3D9 overlay ----
+static int backWidth, backHeight; // render thread
+void back_buffer_size(int &width, int &height) {
+    width = backWidth, height = backHeight;
+}
+// ImGui works in window-client pixels; under Wine the window can be larger than the back buffer (3446x1472 window,
+// 3440x1440 buffer), which is then stretched to the window. Draw in back-buffer pixels so the overlay is stretched
+// the same way (the DX9 backend sets its viewport to DisplaySize, which a smaller render target rejects).
+static void to_back_buffer(ImDrawData *data) {
+    if (backWidth <= 0 || backHeight <= 0 || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0 ||
+        (data->DisplaySize.x == backWidth && data->DisplaySize.y == backHeight))
+        return;
+    ImVec2 scale(backWidth / data->DisplaySize.x, backHeight / data->DisplaySize.y);
+    for (ImDrawList *list : data->CmdLists)
+        for (ImDrawVert &v : list->VtxBuffer)
+            v.pos.x *= scale.x, v.pos.y *= scale.y;
+    data->ScaleClipRects(scale);
+    data->DisplaySize = ImVec2((float)backWidth, (float)backHeight);
+}
+static void draw_frame(IDirect3DDevice9 *device) {
+    bool panelOpen = panel != 0;
+    if (!overlay_wanted(panelOpen))
+        return void(frameMs = 0);
+    LARGE_INTEGER start, end, frequency;
+    QueryPerformanceCounter(&start);
+    // ImGui runs on a clean FPU; the game's x87/SSE state is restored before returning.
+    alignas(16) static unsigned char fpu[512];
+    __asm__ volatile("fxsave %0\n\tfninit" : "=m"(fpu));
+    ImGui_ImplDX9_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    draw_overlay(device, panelOpen);
+    ImGui::Render();
+    // ImGui_ImplDX9_RenderDrawData saves and restores the device state itself; only the targets are swapped here.
+    IDirect3DSurface9 *back = nullptr, *target = nullptr, *depth = nullptr;
+    if (SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) {
+        D3DSURFACE_DESC desc;
+        if (SUCCEEDED(back->GetDesc(&desc)))
+            backWidth = (int)desc.Width, backHeight = (int)desc.Height; // the overlay's HUD transform uses it next frame
+        to_back_buffer(ImGui::GetDrawData());
+        device->GetRenderTarget(0, &target);
+        device->GetDepthStencilSurface(&depth);
+        device->SetRenderTarget(0, back);
+        device->SetDepthStencilSurface(nullptr);
+        if (SUCCEEDED(device->BeginScene())) {
+            ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+            device->EndScene();
+        }
+        if (target) {
+            device->SetRenderTarget(0, target);
+            target->Release();
+        }
+        device->SetDepthStencilSurface(depth);
+        if (depth)
+            depth->Release();
+    }
+    if (back)
+        back->Release();
+    __asm__ volatile("fxrstor %0" ::"m"(fpu));
+    QueryPerformanceCounter(&end);
+    QueryPerformanceFrequency(&frequency);
+    frameMs = (float)(end.QuadPart - start.QuadPart) * 1000 / frequency.QuadPart;
+}
+
+typedef HRESULT(WINAPI *PresentFn)(IDirect3DDevice9 *, const RECT *, const RECT *, HWND, const RGNDATA *);
+typedef HRESULT(WINAPI *ResetFn)(IDirect3DDevice9 *, D3DPRESENT_PARAMETERS *);
+static PresentFn originalPresent;
+static ResetFn originalReset;
+// Korean font: the default (Latin) font first, then the first Hangul font found, baked with only the glyphs the
+// source uses (build/ko_glyphs.h from build.py).
+#include "ko_glyphs.h"
+static ImFont *koFont;
+ImFont *korean_font() { return koFont; }
+static const char *const kKoFonts[] = {"malgun.ttf", "malgunsl.ttf", "NanumGothic.ttf", "gulim.ttc", "batang.ttc", "unifont.ttf"};
+static void load_korean_font() {
+    ImGuiIO &io = ImGui::GetIO();
+    io.Fonts->AddFontDefault();
+    char folder[MAX_PATH], path[MAX_PATH + 32];
+    if (!GetWindowsDirectoryA(folder, sizeof folder))
+        return;
+    for (const char *name : kKoFonts) {
+        snprintf(path, sizeof path, "%s\\Fonts\\%s", folder, name);
+        if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES)
+            continue;
+        ImFontConfig config;
+        config.OversampleH = 1;
+        config.PixelSnapH = true;
+        koFont = io.Fonts->AddFontFromFileTTF(path, 16, &config, kKoGlyphs);
+        char line[MAX_PATH + 64];
+        snprintf(line, sizeof line, koFont ? "Korean font: %s" : "Korean font failed to load: %s", path);
+        log_line(line);
+        if (koFont)
+            return;
+    }
+    log_line("No Korean font in the Windows Fonts folder: texts stay English");
+}
+static void init_gui(IDirect3DDevice9 *device) {
+    guiAttempted = true;
+    D3DDEVICE_CREATION_PARAMETERS p{};
+    if (FAILED(device->GetCreationParameters(&p)))
+        return;
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::StyleColorsDark();
+    load_korean_font();
+    gameWindow = p.hFocusWindow;
+    if (!ImGui_ImplWin32_Init(gameWindow) || !ImGui_ImplDX9_Init(device))
+        return log_line("ImGui initialization failed");
+    SetLastError(0);
+    oldWndProc = (WNDPROC)SetWindowLongPtr(gameWindow, GWLP_WNDPROC, (LONG_PTR)window_proc);
+    guiReady = oldWndProc != nullptr;
+    log_line(guiReady ? "ImGui D3D9 overlay ready" : "Window procedure hook failed");
+}
+static HRESULT WINAPI present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst, HWND window, const RGNDATA *dirty) {
+    EnterCriticalSection(&guiLock);
+    if (!guiAttempted)
+        init_gui(device);
+    if (guiReady) {
+        if (inputReady)
+            poll_keys();
+        ImGui::GetIO().MouseDrawCursor = capturing();
+        draw_frame(device);
+    }
+    LeaveCriticalSection(&guiLock);
+    return originalPresent(device, src, dst, window, dirty);
+}
+static HRESULT WINAPI reset(IDirect3DDevice9 *device, D3DPRESENT_PARAMETERS *p) {
+    EnterCriticalSection(&guiLock);
+    if (guiReady)
+        ImGui_ImplDX9_InvalidateDeviceObjects();
+    HRESULT hr = originalReset(device, p);
+    if (guiReady && SUCCEEDED(hr))
+        ImGui_ImplDX9_CreateDeviceObjects();
+    LeaveCriticalSection(&guiLock);
+    return hr;
+}
+static bool replace_slot(void **slot, void *expected, void *next) {
+    DWORD old, tmp;
+    if (!VirtualProtect(slot, sizeof(void *), PAGE_READWRITE, &old))
+        return false;
+    bool okay = InterlockedCompareExchangePointer(slot, next, expected) == expected;
+    VirtualProtect(slot, sizeof(void *), old, &tmp);
+    return okay;
+}
+static IDirect3DDevice9 *game_device() {
+    if (!readable((void *)kRenderer, 4))
+        return nullptr;
+    BYTE *renderer = *(BYTE **)kRenderer;
+    if (!readable(renderer + kRendererDevice, 4))
+        return nullptr;
+    IDirect3DDevice9 *device = *(IDirect3DDevice9 **)(renderer + kRendererDevice);
+    return device && readable(device, 4) && readable(*(void **)device, 119 * 4) ? device : nullptr;
+}
+static void install_gui() {
+    for (unsigned i = 0; i < 2400; i++, Sleep(50)) {
+        IDirect3DDevice9 *device = game_device();
+        if (!device)
+            continue;
+        void **v = *(void ***)device;
+        originalPresent = (PresentFn)v[17];
+        originalReset = (ResetFn)v[16];
+        if (replace_slot(&v[16], (void *)originalReset, (void *)reset) && replace_slot(&v[17], (void *)originalPresent, (void *)present))
+            return log_line("D3D9 Present/Reset chained");
+        if (v[16] == (void *)reset)
+            replace_slot(&v[16], (void *)reset, (void *)originalReset);
+        return log_line("D3D9 chain conflict; overlay disabled");
+    }
+    log_line("D3D9 device unavailable; overlay disabled");
+}
+
+static DWORD WINAPI install(void *) {
+    // The previous run's log is kept as RE5.AnnotatedMap.prev.log (a restart used to wipe findings not yet read).
+    char previous[MAX_PATH + 8];
+    snprintf(previous, sizeof previous, "%.*s.prev.log", (int)(strlen(logPath) - 4), logPath);
+    MoveFileExA(logPath, previous, MOVEFILE_REPLACE_EXISTING);
+    FILE *f = fopen(logPath, "wb");
+    if (f)
+        fclose(f);
+    log_line(kVersion);
+    load_settings();
+    if ((uintptr_t)GetModuleHandle(nullptr) != 0x400000)
+        return log_line("Unsupported image base; disabled"), 0;
+    find_image();
+    // The executable is packed; wait for the unpacked code before checking it.
+    unsigned i = 0;
+    while (!game_anchors_match() && ++i < 2400)
+        Sleep(50);
+    if (i == 2400)
+        return log_line("Unsupported game version or code unavailable; disabled"), 0;
+    MH_STATUS status = MH_Initialize();
+    if (status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED)
+        return log_line("MinHook initialization failed"), 0;
+    if (!install_map_hook())
+        return 0;
+    inputReady = install_input();
+    install_gui();
+    return 0;
+}
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+    if (reason != DLL_PROCESS_ATTACH)
+        return TRUE;
+    DisableThreadLibraryCalls(instance);
+    InitializeCriticalSection(&guiLock);
+    InitializeCriticalSection(&settingsLock);
+    GetModuleFileNameA(instance, iniPath, MAX_PATH);
+    char *slash = strrchr(iniPath, '\\');
+    if (!slash)
+        return FALSE;
+    strcpy(slash + 1, "RE5.AnnotatedMap.ini");
+    strcpy(logPath, iniPath);
+    strcpy(strrchr(logPath, '\\') + 1, "RE5.AnnotatedMap.log");
+    HANDLE thread = CreateThread(nullptr, 0, install, nullptr, 0, nullptr);
+    if (!thread)
+        return FALSE;
+    CloseHandle(thread);
+    return TRUE;
+}
