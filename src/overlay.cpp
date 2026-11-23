@@ -600,6 +600,47 @@ static void shape_icon(Category c) {
     ImGui::Dummy(ImVec2(h, h));
     ImGui::SameLine();
 }
+// The marker each panel option draws, in front of its row like the category shapes.
+enum PanelIcon { IconRandomCrate, IconEnemy, IconStars, IconPinkName, IconBonuses, IconExamine, IconInteraction, IconWorld,
+                 IconEdgeArrow, IconPlayerArrow };
+static void panel_glyph(ImDrawList *d, ImVec2 p, float r, ImU32 color, const char *glyph) { // ring and letter at panel size
+    d->AddCircleFilled(p, r, with_alpha(0xff000000, 0xa0));
+    d->AddCircle(p, r, color, 0, 1.5f);
+    ImVec2 size = ImGui::CalcTextSize(glyph);
+    d->AddText(ImVec2(p.x - size.x / 2, p.y - size.y / 2), color, glyph);
+}
+static void panel_icon(PanelIcon icon) {
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    float h = ImGui::GetFrameHeight(), r = h * .3f;
+    ImVec2 c(at.x + h / 2, at.y + h / 2), left(c.x - r * .7f, c.y), right(c.x + r * .7f, c.y);
+    ImDrawList *d = ImGui::GetWindowDrawList();
+    switch (icon) {
+    case IconRandomCrate: draw_crate(d, c, r * .8f, 0xffffffff); break;
+    case IconEnemy:
+        d->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), kEnemyColor, 2);
+        d->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), kEnemyColor, 2);
+        break;
+    case IconStars:
+        fill_star(d, left, r * .9f, kEmblemColor);
+        fill_star(d, right, r * .9f, kScoreStarColor);
+        break;
+    case IconPinkName: draw_shape(d, ShapeCircle, c, r, kNewTreasureColor); break;
+    case IconBonuses:
+        panel_glyph(d, ImVec2(c.x - r * .5f, c.y), r * 1.1f, kTimeBonusColor, "T");
+        panel_glyph(d, ImVec2(c.x + r * 1.2f, c.y), r * 1.1f, kComboBonusColor, "C");
+        break;
+    case IconExamine: panel_glyph(d, c, r * 1.3f, areaColors[AreaExamine], "?"); break;
+    case IconInteraction: panel_glyph(d, c, r * 1.3f, areaColors[AreaDevice], "!"); break;
+    case IconWorld:
+        fill_star(d, left, r * .9f, kEmblemColor);
+        draw_shape(d, ShapeCircle, right, r * .7f, categoryColors[CatTreasure]);
+        break;
+    case IconEdgeArrow: draw_edge_arrow(d, ImVec2(c.x + r * .5f, c.y), ImVec2(c.x - r, c.y), r, 0xffffffff); break;
+    case IconPlayerArrow: draw_edge_arrow(d, ImVec2(c.x, c.y - r * .3f), ImVec2(c.x, c.y + r), r, kPlayerArrowColor); break;
+    }
+    ImGui::Dummy(ImVec2(h, h));
+    ImGui::SameLine();
+}
 // Settings panel: what the map shows (Map tab) and how the mod runs (Settings tab: language, scale, developer tools).
 static void map_tab(Settings &s) {
     ImGui::Checkbox(T("Show items on the minimap", "미니맵에 아이템 표시"), &s.enabled);
@@ -612,20 +653,27 @@ static void map_tab(Settings &s) {
         ImGui::SameLine();
         ImGui::TextDisabled("%s", koreanText ? koCategoryHints[c] : categoryHints[c]);
     }
+    panel_icon(IconRandomCrate);
     ImGui::Checkbox(T("Containers with a random item (white squares)", "내용이 무작위인 상자 (흰 사각형)"), &s.randomCrates);
+    panel_icon(IconEnemy);
     ImGui::Checkbox(T("Enemies (red X)", "적 (빨간 X)"), &s.enemies);
+    panel_icon(IconStars);
     ImGui::Checkbox(T("BSAA emblems (blue stars), score stars (gold stars)", "BSAA 엠블럼 (파란 별), 스코어 스타 (금색 별)"), &s.emblems);
     const char *highlights[] = {T("Off", "끔"), T("Never obtained", "한 번도 얻지 못한 종류"),
                                 T("Not held now (achievement)", "지금 갖고 있지 않은 종류 (도전 과제)")};
     int highlight = s.newTreasures;
+    panel_icon(IconPinkName);
     if (ImGui::Combo(T("Treasure names in pink", "분홍색 보물 이름"), &highlight, highlights, 3))
         s.newTreasures = (TreasureHighlight)highlight;
+    panel_icon(IconBonuses);
     ImGui::Checkbox(T("Mercenaries: time bonuses (green T), combo bonuses (yellow C)", "용병 모드: 시간 보너스 (초록 T), 콤보 보너스 (노란 C)"),
                     &s.merceBonuses);
     ImGui::TextWrapped("%s", T("A square in a category color is a container with a fixed item inside.",
                                "분류 색 사각형은 안에 든 아이템이 정해진 상자입니다."));
     ImGui::SeparatorText(T("Interactions", "상호작용"));
+    panel_icon(IconExamine);
     ImGui::Checkbox(T("Examine spots (white ?)", "조사 지점 (흰 ?)"), &s.examine);
+    panel_icon(IconInteraction);
     ImGui::Checkbox(T("Important interactions: puzzles, item slots, devices, co-op actions (orange !)",
                       "중요 상호작용: 퍼즐, 아이템 자리, 장치, 협력 동작 (주황 !)"),
                     &s.devices);
@@ -633,12 +681,15 @@ static void map_tab(Settings &s) {
     const char *worldModes[] = {T("Off", "끔"), T("All emblems and 50 treasures", "모든 엠블럼과 보물 50종"),
                                 T("Missing treasure kinds only", "아직 못 얻은 보물 종류만")};
     int world = s.worldMarkers;
+    panel_icon(IconWorld);
     if (ImGui::Combo(T("Markers where things are", "실제 위치 표식"), &world, worldModes, 3))
         s.worldMarkers = (WorldMarkerMode)world;
     ImGui::SliderFloat(T("Range", "거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SeparatorText(T("Display", "표시"));
     ImGui::Checkbox(T("Item names", "아이템 이름"), &s.names);
+    panel_icon(IconEdgeArrow);
     ImGui::Checkbox(T("Arrows at the edge for items outside the minimap", "미니맵 밖 아이템은 가장자리 화살표"), &s.offMap);
+    panel_icon(IconPlayerArrow);
     ImGui::Checkbox(T("Keep markers while the minimap shows GPS UNAVAILABLE (you: green arrow)",
                       "미니맵이 GPS UNAVAILABLE일 때도 표식 유지 (내 위치와 방향은 초록 화살표)"),
                     &s.gpsNoise);
