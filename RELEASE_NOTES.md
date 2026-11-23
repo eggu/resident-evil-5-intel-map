@@ -4,9 +4,9 @@ First release. Shows nearby items, containers and enemies on the Resident Evil 5
 
 - Items on the ground and fixed container contents, by category color and shape with item names (English or Korean).
 - Examine spots (`?`) and puzzles, devices and co-op actions (`!`).
-- Enemies, BSAA emblems and score stars on the minimap; emblems and achievement treasures also at their on-screen position.
+- BSAA emblems and score stars on the minimap, and enemies (off by default); emblems and achievement treasures also at their on-screen position.
 - Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank).
-- Optional pink names for treasure kinds you have not collected yet.
+- Pink names for treasure kinds you do not hold now.
 - F7 settings panel; changes are saved automatically.
 - Main story, Lost in Nightmares, Desperate Escape and The Mercenaries.
 

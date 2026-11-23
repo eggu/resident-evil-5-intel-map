@@ -8,7 +8,7 @@ English | [한국어](README.ko.md)
 
 - Items on the ground, and containers with their contents, are marked by category color and shape with the item name.
 - Examine spots get a white `?`, and puzzles, devices and co-op actions an orange `!`.
-- Enemies, BSAA emblems and score stars on the minimap; emblems and achievement treasures also where they are on screen.
+- BSAA emblems and score stars on the minimap, and enemies (off by default); emblems and achievement treasures also where they are on screen.
 - This chapter's time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank).
 - Works in the main story, Lost in Nightmares, Desperate Escape and The Mercenaries.
 
@@ -59,15 +59,15 @@ Edit the INI only while the game is closed.
 | `WorldMarkers` | `1` | Emblems and achievement treasures on screen, through walls: `0` off, `1` all, `2` treasure kinds still missing |
 | `WorldRange` | `30` | Range of the on-screen markers (meters, 5–200) |
 | `ChapterStats` | `1` | Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank) |
-| `MarkerSize` | `5` | Marker size (pixels at 1080p, 2–20) |
-| `NameSize` | `14` | Name size (pixels at 1080p, 8–36) |
+| `MarkerSize` | `4` | Marker size (pixels at 1080p, 2–20) |
+| `NameSize` | `15` | Name size (pixels at 1080p, 8–36) |
 | `Language` | `en` | `en`, `ko`, or `auto` (Windows language). Korean needs a Hangul font in Windows |
 | `GuiScale` | `0` | `0` fits the screen. Change it only if markers do not line up with the minimap |
 | `[Categories]` entries | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other` |
 | `RandomContainer` | `1` | Containers with a random item (white squares) |
 | `Emblem` | `1` | BSAA emblems, score stars |
-| `Enemy` | `1` | Enemies |
-| `NewTreasures` | `0` | Treasure names in pink: `1` kinds never obtained, `2` kinds not held now (sold ones included, as the achievement counts) |
+| `Enemy` | `0` | Enemies |
+| `NewTreasures` | `2` | Treasure names in pink: `1` kinds never obtained, `2` kinds not held now (sold ones included, as the achievement counts) |
 | `MercenariesBonus` | `1` | Time bonuses (`T`) and combo bonuses (`C`) |
 | `[Areas]` `Examine` · `Device` | `1` | Examine spots (`?`), important interactions (`!`) |
 | `PanelKey` | `F7` | Settings panel key (`F1`–`F24`, a letter or a digit). Restart after changing |

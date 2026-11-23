@@ -22,16 +22,16 @@ struct Settings {
     bool checkpoints = false, doors = false, events = false; // scenario area quads (developer settings)
     bool examine = true, devices = true;                     // examine spots (?) and important interactions (!)
     bool emblems = true;   // BSAA emblems
-    bool enemies = true;   // living enemies as red crosses
+    bool enemies = false;   // living enemies as red crosses
     WorldMarkerMode worldMarkers = WorldAll; // in the 3D view; WorldMissing: treasure kinds still missing (newTreasures rule)
     float worldRange = 30;                   // meters
-    TreasureHighlight newTreasures = TreasuresOff; // treasure names in pink: kinds never obtained, or not held now
+    TreasureHighlight newTreasures = TreasuresNotHeld; // treasure names in pink: kinds never obtained, or not held now
     bool merceBonuses = true; // The Mercenaries: time bonuses (hourglasses) and combo bonuses
     bool chapterStats = true; // time, accuracy, kills and deaths of the chapter under the minimap
     bool gpsNoise = true; // keep markers while the minimap shows GPS UNAVAILABLE
     bool show[CategoryCount] = {true, true, true, true, true, true, true, true};
     Language language = LanguageEnglish; // item names, the settings panel and the texts under the minimap
-    float markerSize = 5, nameSize = 14, guiScale = 0; // guiScale 0 = the 1280x720 HUD layout at 16:9, centered like the game
+    float markerSize = 4, nameSize = 15, guiScale = 0; // guiScale 0 = the 1280x720 HUD layout at 16:9, centered like the game
 };
 static const float kMinMarker = 2, kMaxMarker = 20, kMinName = 8, kMaxName = 36, kMaxGuiScale = 10;
 static const float kMinWorldRange = 5, kMaxWorldRange = 200; // meters
