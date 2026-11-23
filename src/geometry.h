@@ -56,3 +56,11 @@ inline bool project_view(const float m[16], float wx, float wy, float wz, float 
     y = .5f - cy / cw * .5f;
     return true;
 }
+// Where a marker's label starts: right of the marker (gap from its center) when it fits before the minimap's right
+// edge, else left of it when that fits after the left edge, else right anyway (the clip cuts it).
+inline float label_x(float markerX, float gap, float width, float left, float right) {
+    float rightX = markerX + gap, leftX = markerX - gap - width;
+    if (rightX + width <= right)
+        return rightX;
+    return leftX >= left ? leftX : rightX;
+}

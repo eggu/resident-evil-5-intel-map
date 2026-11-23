@@ -53,6 +53,11 @@ int main() {
     const float moved[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -100, 0, 0, 1}; // camera 100 to the right
     multiply4(moved, projection, vp);
     assert(project_view(vp, 100, 0, -500, u, v) && u == .5f);
+    // Minimap labels: right of the marker when they fit, else left, else right (clipped). Minimap spans 100..300.
+    assert(label_x(150, 10, 50, 100, 300) == 160);  // room on the right
+    assert(label_x(280, 10, 50, 100, 300) == 220);  // past the right edge: left of the marker
+    assert(label_x(200, 10, 250, 100, 300) == 210); // too wide for either side: right
+    assert(label_x(240, 10, 50, 100, 300) == 250);  // ends exactly on the edge: still right
     // Chapter rank (0xc435d0) with the 1-1 table read from the game (0x10cac50).
     const RankRow ch11[kRankRows] = {{70, 20, 0, 720}, {60, 15, 1, 1020}, {50, 10, 2, 1320}};
     int g[kRankCategories];

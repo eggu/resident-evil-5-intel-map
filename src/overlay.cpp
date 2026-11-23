@@ -200,14 +200,17 @@ static void draw_crate(ImDrawList *d, ImVec2 p, float r, ImU32 color) {
     d->AddRect(ImVec2(p.x - s, p.y - s), ImVec2(p.x + s, p.y + s), with_alpha(kOutline, color >> 24 == 0xff ? 0xc0 : 0x50), 0, 0, 4);
     d->AddRect(ImVec2(p.x - s, p.y - s), ImVec2(p.x + s, p.y + s), color, 0, 0, 2);
 }
-// An item's name in the chosen language from the item table, on a dark band; returns its width. Korean without the
-// Hangul font, or an item the table has no name for (files), falls back to the game's own name in its font.
+// An item's name in the chosen language from the item table, on a dark band; returns its width (with no draw list,
+// only measures). Korean without the Hangul font, or an item the table has no name for (files), falls back to the
+// game's own name in its font.
 static float draw_item_label(ImDrawList *d, const FontTexture &font, int id, ImVec2 at, float size, ImU32 color) {
     const Re5Item *item = id >= 0 && id <= 0xffff ? re5_item((uint16_t)id) : nullptr;
     const char *text = item ? (koreanText ? item->name_ko : item->name_en) : nullptr;
     bool tableName = text && *text && (koreanText || !koreanWanted);
     if (tableName) {
         ImVec2 size2 = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, text);
+        if (!d)
+            return size2.x;
         d->AddRectFilled(ImVec2(at.x - 2, at.y - 1), ImVec2(at.x + size2.x + 2, at.y + size2.y + 1), 0x99000000, 2);
         d->AddText(nullptr, size, at, color, text);
         return size2.x;
@@ -215,7 +218,8 @@ static float draw_item_label(ImDrawList *d, const FontTexture &font, int id, ImV
     ItemName name;
     if (!font.texture || !item_name(id, name))
         return 0;
-    draw_name(d, font, name, at, size, color);
+    if (d)
+        draw_name(d, font, name, at, size, color);
     return name_width(name, size);
 }
 // Examine spots ("?") and puzzles/devices ("!"): a ring with a glyph.
@@ -281,7 +285,7 @@ static void draw_emblem(ImDrawList *d, const Marker &m, const Settings &settings
     }
     fill_star(d, ImVec2(x, y), r + 1.5f, with_alpha(kOutline, color >> 24 == 0xff ? 0xc0 : 0x50));
     fill_star(d, ImVec2(x, y), r, color);
-    if (settings.names) {
+    if (settings.names && !m.otherFloor) { // another floor's markers go without names, so they do not cover this floor's
         char label[32];
         if (scoreStar)
             snprintf(label, sizeof label, "%s", T("Score star", "스코어 스타"));
@@ -289,7 +293,7 @@ static void draw_emblem(ImDrawList *d, const Marker &m, const Settings &settings
             snprintf(label, sizeof label, "BSAA %d", m.id + 1); // game order: 1 is the first emblem of chapter 1-2
         else
             snprintf(label, sizeof label, "BSAA");
-        add_text(d, ImVec2(x + r + 3, y - text_height() / 2), color, label);
+        add_text(d, ImVec2(label_x(x, r + 3, text_size(label).x, a.x, b.x), y - text_height() / 2), color, label);
     }
 }
 // ---- In the 3D view: emblems, score stars and museum treasures where they are ----
@@ -297,6 +301,14 @@ static void draw_emblem(ImDrawList *d, const Marker &m, const Settings &settings
 static bool treasure_still_missing(const Snapshot &s, const Settings &settings, int id) {
     const uint32_t *have = settings.newTreasures == TreasuresNotHeld ? s.treasuresHeld : s.treasuresObtained;
     return s.treasuresValid && treasure_missing(have, id);
+}
+// Text on a dark band, as item names are drawn, so it reads over a model of the same color (the cyan BSAA emblem,
+// user report 2026-11-23); returns its width.
+static float banded_text(ImDrawList *d, ImVec2 at, float size, ImU32 color, const char *text) {
+    ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, text);
+    d->AddRectFilled(ImVec2(at.x - 2, at.y - 1), ImVec2(at.x + extent.x + 2, at.y + extent.y + 1), 0x99000000, 2);
+    d->AddText(nullptr, size, at, color, text);
+    return extent.x;
 }
 static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &settings, const FontTexture &font, const Marker &m) {
     bool star = m.kind == KindEmblem || m.kind == KindScoreStar;
@@ -314,10 +326,10 @@ static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &
     ImVec2 size = ImGui::GetIO().DisplaySize, p(u * size.x, v * size.y); // the 3D view fills the back buffer
     float r = settings.markerSize * 1.4f;
     ImU32 color = m.kind == KindScoreStar ? kScoreStarColor : star ? kEmblemColor : categoryColors[CatTreasure];
-    float textX = p.x + r + 3, nameY = p.y - settings.nameSize / 2;
-    ImFont *font0 = ImGui::GetFont();
-    if (star) {
-        fill_star(d, p, r + 1.5f, kOutline);
+    float textX = p.x + r + 4, nameY = p.y - settings.nameSize / 2;
+    if (star) { // dark edge, white rim, color: stands out on the emblem model itself
+        fill_star(d, p, r + 3.5f, 0xe0000000);
+        fill_star(d, p, r + 1.5f, 0xffffffff);
         fill_star(d, p, r, color);
         char label[32];
         if (m.kind == KindScoreStar)
@@ -326,8 +338,7 @@ static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &
             snprintf(label, sizeof label, "BSAA %d", m.id + 1);
         else
             snprintf(label, sizeof label, "BSAA");
-        d->AddText(nullptr, settings.nameSize, ImVec2(textX, nameY), color, label);
-        textX += font0->CalcTextSizeA(settings.nameSize, FLT_MAX, 0, label).x + 4;
+        textX += banded_text(d, ImVec2(textX, nameY), settings.nameSize, color, label) + 4; // bands meet: one strip
     } else {
         draw_shape(d, categoryShapes[CatTreasure], p, r, color);
         ImU32 name = missing && settings.newTreasures != TreasuresOff ? kNewTreasureColor : 0xffffffff;
@@ -335,7 +346,7 @@ static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &
     }
     char distance[16];
     snprintf(distance, sizeof distance, "%.0f m", meters);
-    d->AddText(nullptr, settings.nameSize, ImVec2(textX, nameY), 0xffd0d0d0, distance);
+    banded_text(d, ImVec2(textX, nameY), settings.nameSize, 0xffd0d0d0, distance);
 }
 static void draw_world(const Snapshot &s, const Settings &settings, const FontTexture &font) {
     if (!settings.worldMarkers || !s.viewValid || !s.hasPlayer)
@@ -472,12 +483,15 @@ static void draw_bonus(ImDrawList *d, const FontTexture &font, const Marker &m, 
         return;
     }
     draw_action_icon(d, ImVec2(x, y), r, color, time ? "T" : "C");
-    if (!settings.names)
+    if (!settings.names || m.otherFloor)
         return;
+    const char *timeLabel = T("Time bonus", "시간 보너스");
+    float width = time ? text_size(timeLabel).x : draw_item_label(nullptr, font, m.id, ImVec2(), settings.nameSize, color);
+    float textX = label_x(x, r * 1.6f + 2, width, a.x, b.x);
     if (time)
-        add_text(d, ImVec2(x + r * 1.6f + 2, y - text_height() / 2), color, T("Time bonus", "시간 보너스"));
+        add_text(d, ImVec2(textX, y - text_height() / 2), color, timeLabel);
     else
-        draw_item_label(d, font, m.id, ImVec2(x + r * 1.6f + 2, y - settings.nameSize / 2), settings.nameSize, color);
+        draw_item_label(d, font, m.id, ImVec2(textX, y - settings.nameSize / 2), settings.nameSize, color);
 }
 static void draw_puzzle(ImDrawList *d, const FontTexture &font, const Marker &m, const Settings &settings, const Hud &h, ImVec2 a,
                         ImVec2 b, ImVec2 center) {
@@ -492,17 +506,21 @@ static void draw_puzzle(ImDrawList *d, const FontTexture &font, const Marker &m,
         return;
     }
     draw_action_icon(d, ImVec2(x, y), r, color, "!");
-    float textX = x + r * 1.6f + 2;
-    if (m.kind == KindCoop) {
-        if (settings.names)
-            add_text(d, ImVec2(textX, y - text_height() / 2), color, T("Co-op", "협력"));
-    } else if (settings.names && m.id >= 0) {
-        textX += draw_item_label(d, font, m.id, ImVec2(textX, y - settings.nameSize / 2), settings.nameSize, color);
-    }
-    if (m.more) {
-        char more[8];
-        snprintf(more, sizeof more, "+%d", m.more);
-        add_text(d, ImVec2(textX + 2, y - text_height() / 2), color, more);
+    if (settings.names && !m.otherFloor) {
+        const char *coop = T("Co-op", "협력");
+        char more[8] = "";
+        if (m.more)
+            snprintf(more, sizeof more, "+%d", m.more);
+        bool coopLabel = m.kind == KindCoop, item = !coopLabel && m.id >= 0;
+        float nameWidth = coopLabel ? text_size(coop).x : item ? draw_item_label(nullptr, font, m.id, ImVec2(), settings.nameSize, color) : 0;
+        float moreWidth = *more ? 2 + text_size(more).x : 0;
+        float textX = label_x(x, r * 1.6f + 2, nameWidth + moreWidth, a.x, b.x);
+        if (coopLabel)
+            add_text(d, ImVec2(textX, y - text_height() / 2), color, coop);
+        else if (item)
+            draw_item_label(d, font, m.id, ImVec2(textX, y - settings.nameSize / 2), settings.nameSize, color);
+        if (*more)
+            add_text(d, ImVec2(textX + nameWidth + 2, y - text_height() / 2), color, more);
     }
     if (settings.developer) {
         char label[48];
@@ -584,12 +602,13 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
                 draw_crate(draw, p, r, color);
             if (!random)
                 draw_shape(draw, categoryShapes[category], p, m.kind == KindItem ? r : r * .6f, color);
-            if (settings.names && !random) {
+            if (settings.names && !random && !m.otherFloor) { // another floor's markers go without names
                 const uint32_t *have = settings.newTreasures == TreasuresNotHeld ? s.treasuresHeld : s.treasuresObtained;
                 bool fresh = settings.newTreasures != TreasuresOff && s.treasuresValid && treasure_missing(have, m.id);
                 ImU32 name = fresh ? kNewTreasureColor : 0xffffffff;
-                draw_item_label(draw, font, m.id, ImVec2(p.x + r * 1.6f + 2, p.y - settings.nameSize / 2), settings.nameSize,
-                                m.otherFloor ? with_alpha(name, 0x90) : name);
+                float width = draw_item_label(nullptr, font, m.id, ImVec2(), settings.nameSize, name);
+                draw_item_label(draw, font, m.id, ImVec2(label_x(p.x, r * 1.6f + 2, width, a.x, b.x), p.y - settings.nameSize / 2),
+                                settings.nameSize, name);
             }
             if (settings.developer) {
                 char label[16];
