@@ -56,6 +56,9 @@ INI를 직접 편집할 때는 게임을 종료한 상태에서 하세요.
 | `ItemNames` | `1` | 아이템 이름 |
 | `EdgeArrows` | `1` | 미니맵 밖 아이템을 가장자리 화살표로 표시 |
 | `DuringGpsNoise` | `1` | 미니맵이 "GPS UNAVAILABLE"일 때도 표식 유지, 내 위치는 초록 화살표 |
+| `NoiseCover` | `85` | "GPS UNAVAILABLE" 잡음을 가리는 정도(%, `100`이면 완전히 가림) |
+| `NoiseZoom` | `2.5` | "GPS UNAVAILABLE"일 때 미니맵 확대 배율(1–4) |
+| `NoiseRotate` | `1` | "GPS UNAVAILABLE"일 때 미니맵을 캐릭터 방향으로 회전(정면이 위) |
 | `WorldMarkers` | `1` | 엠블럼과 도전 과제 보물을 화면 속 위치에 표시(벽 너머도 보임): `0` 끔, `1` 전부, `2` 아직 못 얻은 보물 종류만 |
 | `WorldRange` | `30` | 화면 속 표식 거리(미터, 5–200) |
 | `ChapterStats` | `1` | 미니맵 아래 챕터 시간·명중률·처치·사망과 랭크(용병 모드: 점수와 랭크) |

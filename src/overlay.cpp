@@ -28,7 +28,12 @@ static const float kGuiWidth = 1280, kGuiHeight = 720; // layout space of the HU
 // Wine: 3440x1440 buffer in a 3446x1472 window). A fixed GuiScale keeps the top left.
 struct Hud {
     float scaleX, scaleY, x, y;
-    ImVec2 at(float hx, float hy) const { return ImVec2(x + hx * scaleX, y + hy * scaleY); }
+    // The minimap during GPS noise: HUD points spread by zoom and turned by (cosA, sinA) around (cx, cy).
+    float zoom = 1, cx = 0, cy = 0, cosA = 1, sinA = 0;
+    ImVec2 at(float hx, float hy) const {
+        float dx = (hx - cx) * zoom, dy = (hy - cy) * zoom;
+        return ImVec2(x + (cx + dx * cosA - dy * sinA) * scaleX, y + (cy + dx * sinA + dy * cosA) * scaleY);
+    }
 };
 static Hud hud_transform(const Settings &settings) {
     ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -514,6 +519,14 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
     settings.markerSize *= textScale;
     settings.nameSize *= textScale;
     ImVec2 a = h.at(s.left, s.top), b = h.at(s.right, s.bottom), center((a.x + b.x) / 2, (a.y + b.y) / 2);
+    if (s.noise) { // you are at the center then; the game's map is hidden by the noise, so its scale does not matter
+        h.zoom = settings.noiseZoom, h.cx = (s.left + s.right) / 2, h.cy = (s.top + s.bottom) / 2;
+        float fx = s.aheadX - s.playerX, fy = s.aheadY - s.playerY;
+        if (settings.noiseRotate && s.hasPlayer && fx * fx + fy * fy > 1e-6f) { // your facing points up
+            float turn = -1.5707963f - std::atan2(fy, fx);
+            h.cosA = std::cos(turn), h.sinA = std::sin(turn);
+        }
+    }
     ImDrawList *draw = ImGui::GetBackgroundDrawList();
     draw_world(s, settings, font);
     if (settings.developer)
@@ -524,6 +537,8 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
         draw_mercenaries(draw, s, b.x, b.y + 4);
     else if (settings.chapterStats && (story_stage(s.stage) || s.stage / 100 == 7 || s.stage / 100 == 8))
         draw_chapter_stats(draw, s, b.x, b.y + 4);
+    if (s.noise && settings.noiseCover > 0) // dim the game's GPS UNAVAILABLE noise and text under the markers
+        draw->AddRectFilled(a, b, IM_COL32(0, 0, 0, (int)(settings.noiseCover * 255 + .5f)));
     draw->PushClipRect(a, b, true);
     draw_areas(draw, s, settings, h, a, b);
     float r = settings.markerSize;
@@ -693,6 +708,16 @@ static void map_tab(Settings &s) {
     ImGui::Checkbox(T("Keep markers while the minimap shows GPS UNAVAILABLE (you: green arrow)",
                       "미니맵이 GPS UNAVAILABLE일 때도 표식 유지 (내 위치와 방향은 초록 화살표)"),
                     &s.gpsNoise);
+    if (s.gpsNoise) {
+        ImGui::Checkbox(T("Turn the minimap with you during the noise (facing up)", "잡음 중 미니맵을 캐릭터 방향으로 회전 (정면이 위)"),
+                        &s.noiseRotate);
+        ImGui::SliderFloat(T("Minimap zoom during the noise", "잡음 중 미니맵 확대"), &s.noiseZoom, 1, kMaxNoiseZoom, "x%.1f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        float cover = s.noiseCover * 100;
+        if (ImGui::SliderFloat(T("Cover over the GPS UNAVAILABLE noise", "GPS UNAVAILABLE 잡음 가림"), &cover, 0, 100, "%.0f%%",
+                               ImGuiSliderFlags_AlwaysClamp))
+            s.noiseCover = cover / 100;
+    }
     ImGui::Checkbox(T("Chapter time, accuracy, kills and deaths (Mercenaries: score and rank) under the minimap",
                       "미니맵 아래 챕터 시간·명중률·처치·사망 (용병 모드: 점수와 랭크)"),
                     &s.chapterStats);

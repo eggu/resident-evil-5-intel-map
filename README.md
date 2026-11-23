@@ -56,6 +56,9 @@ Edit the INI only while the game is closed.
 | `ItemNames` | `1` | Item names |
 | `EdgeArrows` | `1` | Arrows on the minimap edge for items outside it |
 | `DuringGpsNoise` | `1` | Keep markers while the minimap shows "GPS UNAVAILABLE"; you appear as a green arrow |
+| `NoiseCover` | `85` | How much the "GPS UNAVAILABLE" noise is covered, in percent (`100` hides it) |
+| `NoiseZoom` | `2.5` | Minimap zoom while "GPS UNAVAILABLE" is shown (1–4) |
+| `NoiseRotate` | `1` | Turn the minimap with you while "GPS UNAVAILABLE" is shown (facing up) |
 | `WorldMarkers` | `1` | Emblems and achievement treasures on screen, through walls: `0` off, `1` all, `2` treasure kinds still missing |
 | `WorldRange` | `30` | Range of the on-screen markers (meters, 5–200) |
 | `ChapterStats` | `1` | Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank) |

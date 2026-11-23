@@ -1018,20 +1018,32 @@ static void add_held_items(BYTE *map, Snapshot &s, const Box *holders, int holde
             add_marker(map, s, item.unit, item.id, KindCrate);
     }
 }
+// The character you control: the pawn whose number is the input system's own ([0x1249c40] +0x614, read by 0x799af0)
+// and that no AI drives (pawn +0x2da8 == 0), as the game's test 0xb5c4f0 does. That test also checks an input flag
+// (+0x5f0) that turns with the controller, so it failed for everyone with a pad (user report 2026-11-23: on-screen
+// markers vanished with the controller). Game state +0x20 alone matched Chris, the AI partner, while playing Sheva;
+// it stays the fallback.
+static const uintptr_t kInputSystem = 0x1249c40;
+static const unsigned kLocalPawnNumber = 0x614, kController = 0x2da8;
 static BYTE *local_player(BYTE *units) {
-    BYTE *state = game_state();
-    if (!readable(state, kPlayerNumber + 4))
-        return nullptr;
-    int number = get<int>(state, kPlayerNumber);
+    BYTE *state = game_state(), *input = readable((void *)kInputSystem, 4) ? *(BYTE **)kInputSystem : nullptr;
+    int number = readable(state, kPlayerNumber + 4) ? get<int>(state, kPlayerNumber) : -1;
+    int own = readable(input, kLocalPawnNumber + 4) ? get<int>(input, kLocalPawnNumber) : -1;
+    BYTE *byNumber = nullptr;
     for (unsigned line = 0; line < kMoveLines; line++) {
         BYTE *unit = get<BYTE *>(units, kLineHead + line * kLineStride);
         for (int guard = 0; unit && guard < 8192 && readable(unit, kPosition + 12); guard++, unit = get<BYTE *>(unit, kUnitNext)) {
             BYTE *dti = object_dti(unit);
-            if (dti && derives_from(dti, kPlayerDti) && readable(unit, kPawnNumber + 1) && get<BYTE>(unit, kPawnNumber) == number)
+            if (!dti || !derives_from(dti, kPlayerDti) || !readable(unit, kController + 4))
+                continue;
+            int pawn = get<BYTE>(unit, kPawnNumber);
+            if (pawn == own && get<int>(unit, kController) == 0)
                 return unit;
+            if (!byNumber && pawn == number)
+                byNumber = unit;
         }
     }
-    return nullptr;
+    return byNumber;
 }
 
 // Distinct minimap objects whose draw ran in the last second (a second map would overwrite the snapshot).
