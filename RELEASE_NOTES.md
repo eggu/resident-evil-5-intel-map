@@ -1,15 +1,16 @@
 # RE5 Intel Map 1.0.0
 
-First release. Shows nearby items, containers and enemies on the Resident Evil 5 minimap (Steam, DX9).
+First release. Shows nearby items, containers, BSAA emblems and chapter stats on the Resident Evil 5 minimap (Steam, DX9).
 
 - Items on the ground and fixed container contents, by category color and shape with item names (English or Korean).
 - Examine spots (`?`) and puzzles, devices and co-op actions (`!`).
 - BSAA emblems and score stars on the minimap, and enemies (off by default); emblems and achievement treasures also at their on-screen position.
 - Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank).
 - Pink names for treasure kinds you do not hold now.
+- Markers stay while the minimap shows GPS UNAVAILABLE: the noise is covered, and the minimap zooms in and turns with you.
 - F7 settings panel; changes are saved automatically.
 - Main story, Lost in Nightmares, Desperate Escape and The Mercenaries.
 
-Requires an ASI loader (`dinput8.dll`). Copy `RE5.AnnotatedMap.asi` and `RE5.AnnotatedMap.ini` next to `re5dx9.exe`. See the English/Korean READMEs for installation and settings.
+Requires an ASI loader (`dinput8.dll`, e.g. Ultimate ASI Loader 32-bit). Copy `RE5.AnnotatedMap.asi` and `RE5.AnnotatedMap.ini` next to `re5dx9.exe`. See the English/Korean READMEs for installation and settings.
 
 No game files or ASI loader are included.

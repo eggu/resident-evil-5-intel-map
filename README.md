@@ -10,6 +10,7 @@ English | [한국어](README.ko.md)
 - Examine spots get a white `?`, and puzzles, devices and co-op actions an orange `!`.
 - BSAA emblems and score stars on the minimap, and enemies (off by default); emblems and achievement treasures also where they are on screen.
 - This chapter's time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank).
+- Markers stay while the minimap shows "GPS UNAVAILABLE": the noise is covered, and the minimap zooms in and turns with you.
 - Works in the main story, Lost in Nightmares, Desperate Escape and The Mercenaries.
 
 ## Markers
@@ -31,16 +32,30 @@ English | [한국어](README.ko.md)
 | ★ blue | BSAA emblem | emblems you shoot to collect; found counts appear under the minimap |
 | ★ gold | Score star | Lost in Nightmares: stars you shoot to collect |
 
+## Requirements
+
+- Resident Evil 5 on Steam PC
+- An ASI loader (`dinput8.dll`) in the game folder. If you already use RE5Fix or another `.asi` mod, you have one; otherwise see [Installing the ASI loader](#installing-the-asi-loader).
+
+## Installing the ASI loader
+
+Skip this if the game folder already has a `dinput8.dll` (RE5Fix and other ASI mods install it).
+
+1. Open the Ultimate ASI Loader releases page: https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases
+2. Under the latest release, download **`Ultimate-ASI-Loader.zip`** (the 32-bit one; not the `_x64` file).
+3. Open the zip and copy **`dinput8.dll`** into the game folder, next to `re5dx9.exe`.
+
 ## Installation
 
-1. Close the game.
-2. An ASI loader (`dinput8.dll`) is required in the game folder, the same way [RE5Fix](https://github.com/Lyall/RE5Fix) is installed. If you have none, copy `dinput8.dll` from [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) into the game folder next to `re5dx9.exe`.
-3. Download `RE5-Intel-Map-<version>.zip` from [Releases](https://github.com/eggu/resident-evil-5-intel-map/releases/latest) and extract it. `Source code` is not the mod.
-4. Copy `RE5.AnnotatedMap.asi` and `RE5.AnnotatedMap.ini` into the game folder next to `re5dx9.exe`.
+1. Exit the game.
+2. In your Steam library, right-click Resident Evil 5 and choose **Manage → Browse local files** to open the game folder (the folder with `re5dx9.exe`).
+3. Download `RE5-Intel-Map-<version>.zip` from [Releases](https://github.com/eggu/resident-evil-5-intel-map/releases/latest) (`Source code` is not the mod).
+4. Copy `RE5.AnnotatedMap.asi` and `RE5.AnnotatedMap.ini` from the zip into the game folder.
+5. Start the game. Press **F7** to open the settings panel.
 
-To open the game folder, right-click the game in your Steam library → **Manage** → **Browse local files**.
+## Uninstall
 
-Uninstall: close the game and delete `RE5.AnnotatedMap.asi`, `.ini` and `.log`. The executable and saves are not modified.
+Exit the game and delete `RE5.AnnotatedMap.asi`, `RE5.AnnotatedMap.ini` and `RE5.AnnotatedMap.log`. The game's own files and saves are not modified.
 
 ## Usage
 

@@ -10,6 +10,7 @@
 - 조사할 수 있는 곳은 흰 `?`, 퍼즐·장치·협력 동작은 주황 `!`로 표시합니다.
 - 미니맵에 BSAA 엠블럼, 스코어 스타, 적(기본 꺼짐)을 표시하고, 엠블럼과 도전 과제 보물은 게임 화면 속 위치에도 표시합니다.
 - 미니맵 아래에 이번 챕터의 시간·명중률·처치·사망과 랭크를 보여 줍니다(용병 모드: 점수와 랭크).
+- 미니맵이 "GPS UNAVAILABLE"일 때도 표식을 보여 줍니다. 잡음을 가리고, 미니맵을 확대해 캐릭터 방향으로 돌립니다.
 - 본편, 로스트 인 나이트메어, 디스퍼레이트 이스케이프, 용병 모드에서 작동합니다.
 
 ## 표시
@@ -31,16 +32,30 @@
 | ★ 파랑 | BSAA 엠블럼 | 쏘아서 모으는 엠블럼. 찾은 수는 미니맵 아래에 표시 |
 | ★ 금색 | 스코어 스타 | 로스트 인 나이트메어에서 쏘아서 모으는 별 |
 
+## 필요한 것
+
+- Resident Evil 5 Steam PC판
+- 게임 폴더의 ASI 로더(`dinput8.dll`). RE5Fix나 다른 `.asi` 모드를 쓰고 있다면 이미 있습니다. 없다면 [ASI 로더 설치](#asi-로더-설치)를 보세요.
+
+## ASI 로더 설치
+
+게임 폴더에 `dinput8.dll`이 이미 있다면(RE5Fix나 다른 ASI 모드가 설치함) 건너뛰세요.
+
+1. Ultimate ASI Loader 배포 페이지를 엽니다: https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases
+2. 최신 릴리스에서 **`Ultimate-ASI-Loader.zip`**(32비트용, `_x64`가 붙지 않은 파일)을 내려받습니다.
+3. 압축 파일 안의 **`dinput8.dll`**을 게임 폴더의 `re5dx9.exe` 옆에 복사합니다.
+
 ## 설치
 
 1. 게임을 종료합니다.
-2. 게임 폴더에 ASI 로더(`dinput8.dll`)가 있어야 합니다([RE5Fix](https://github.com/Lyall/RE5Fix)와 같은 방식). 없다면 [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases)의 `dinput8.dll`을 `re5dx9.exe`가 있는 게임 폴더에 복사합니다.
-3. [Releases](https://github.com/eggu/resident-evil-5-intel-map/releases/latest)에서 `RE5-Intel-Map-<버전>.zip`을 받아 압축을 풉니다. `Source code`는 설치 파일이 아닙니다.
-4. `RE5.AnnotatedMap.asi`와 `RE5.AnnotatedMap.ini`를 `re5dx9.exe`가 있는 게임 폴더에 복사합니다.
+2. Steam 라이브러리에서 Resident Evil 5를 오른쪽 클릭하고 **관리 → 로컬 파일 보기**를 눌러 게임 폴더(`re5dx9.exe`가 있는 폴더)를 엽니다.
+3. [Releases](https://github.com/eggu/resident-evil-5-intel-map/releases/latest)에서 `RE5-Intel-Map-<버전>.zip`을 내려받습니다(`Source code`는 설치 파일이 아닙니다).
+4. 압축 파일 안의 `RE5.AnnotatedMap.asi`와 `RE5.AnnotatedMap.ini`를 게임 폴더에 복사합니다.
+5. 게임을 실행합니다. **F7**로 설정 화면을 엽니다.
 
-게임 폴더는 Steam 라이브러리에서 게임을 오른쪽 클릭 → **관리** → **로컬 파일 보기**로 열 수 있습니다.
+## 제거
 
-제거: 게임을 종료하고 `RE5.AnnotatedMap.asi`, `.ini`, `.log`를 지웁니다. 실행 파일과 세이브는 수정하지 않습니다.
+게임을 종료하고 `RE5.AnnotatedMap.asi`, `RE5.AnnotatedMap.ini`, `RE5.AnnotatedMap.log`를 지웁니다. 게임 파일과 세이브는 수정하지 않습니다.
 
 ## 사용법
 
