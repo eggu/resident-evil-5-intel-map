@@ -118,6 +118,7 @@ static void load_settings() {
     s.names = ini_bool("Map", "ItemNames", d.names);
     s.offMap = ini_bool("Map", "EdgeArrows", d.offMap);
     s.gpsNoise = ini_bool("Map", "DuringGpsNoise", d.gpsNoise);
+    s.otherFloorNames = ini_bool("Map", "OtherFloorNames", d.otherFloorNames);
     s.noiseCover = ini_float("Map", "NoiseCover", d.noiseCover * 100, 0, 100) / 100;
     s.noiseZoom = ini_float("Map", "NoiseZoom", d.noiseZoom, 1, kMaxNoiseZoom);
     s.noiseRotate = ini_bool("Map", "NoiseRotate", d.noiseRotate);
@@ -162,8 +163,8 @@ void save_settings() {
     FILE *f = fopen(temporary, "wb");
     if (!f)
         return log_line("Could not save settings");
-    fprintf(f, "[Map]\nEnabled=%d\nItemNames=%d\nEdgeArrows=%d\nDuringGpsNoise=%d\nChapterStats=%d\n", s.enabled, s.names, s.offMap,
-            s.gpsNoise, s.chapterStats);
+    fprintf(f, "[Map]\nEnabled=%d\nItemNames=%d\nOtherFloorNames=%d\nEdgeArrows=%d\nDuringGpsNoise=%d\nChapterStats=%d\n", s.enabled,
+            s.names, s.otherFloorNames, s.offMap, s.gpsNoise, s.chapterStats);
     fprintf(f, "; During the GPS UNAVAILABLE noise: cover in percent (0 none, 100 hides it), minimap zoom 1-%g, turn with you\n"
                "NoiseCover=%g\nNoiseZoom=%g\nNoiseRotate=%d\n",
             kMaxNoiseZoom, s.noiseCover * 100, s.noiseZoom, s.noiseRotate);

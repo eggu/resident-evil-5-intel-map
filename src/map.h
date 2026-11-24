@@ -28,13 +28,14 @@ struct Settings {
     TreasureHighlight newTreasures = TreasuresNotHeld; // treasure names in pink: kinds never obtained, or not held now
     bool merceBonuses = true; // The Mercenaries: time bonuses (hourglasses) and combo bonuses
     bool chapterStats = true; // time, accuracy, kills and deaths of the chapter under the minimap
+    bool otherFloorNames = true; // names of the faded markers on another floor (off: only this floor's names)
     bool gpsNoise = true; // keep markers while the minimap shows GPS UNAVAILABLE
     bool noiseRotate = true; // during the noise, turn the minimap so your facing points up
     float noiseZoom = 2.5f;  // minimap markers spread this much more around you during the noise
     float noiseCover = .85f; // opacity of the dark cover over the GPS UNAVAILABLE noise (0 none, 1 hides it)
     bool show[CategoryCount] = {true, true, true, true, true, true, true, true};
     Language language = LanguageEnglish; // item names, the settings panel and the texts under the minimap
-    float markerSize = 4, nameSize = 15, guiScale = 0; // guiScale 0 = the 1280x720 HUD layout at 16:9, centered like the game
+    float markerSize = 4, nameSize = 14, guiScale = 0; // guiScale 0 = the 1280x720 HUD layout at 16:9, centered like the game
 };
 static const float kMinMarker = 2, kMaxMarker = 20, kMinName = 8, kMaxName = 36, kMaxGuiScale = 10;
 static const float kMinWorldRange = 5, kMaxWorldRange = 200; // meters

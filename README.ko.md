@@ -54,6 +54,7 @@ INI를 직접 편집할 때는 게임을 종료한 상태에서 하세요.
 |---|---|---|
 | `Enabled` | `1` | 전체 표시 |
 | `ItemNames` | `1` | 아이템 이름 |
+| `OtherFloorNames` | `1` | 다른 층의 흐린 표식 이름 표시 |
 | `EdgeArrows` | `1` | 미니맵 밖 아이템을 가장자리 화살표로 표시 |
 | `DuringGpsNoise` | `1` | 미니맵이 "GPS UNAVAILABLE"일 때도 표식 유지, 내 위치는 초록 화살표 |
 | `NoiseCover` | `85` | "GPS UNAVAILABLE" 잡음을 가리는 정도(%, `100`이면 완전히 가림) |
@@ -63,7 +64,7 @@ INI를 직접 편집할 때는 게임을 종료한 상태에서 하세요.
 | `WorldRange` | `30` | 화면 속 표식 거리(미터, 5–200) |
 | `ChapterStats` | `1` | 미니맵 아래 챕터 시간·명중률·처치·사망과 랭크(용병 모드: 점수와 랭크) |
 | `MarkerSize` | `4` | 표식 크기(1080p 기준 픽셀, 2–20) |
-| `NameSize` | `15` | 이름 크기(1080p 기준 픽셀, 8–36) |
+| `NameSize` | `14` | 이름 크기(1080p 기준 픽셀, 8–36) |
 | `Language` | `en` | `en`, `ko`, `auto`(Windows 언어). 한국어는 Windows에 한글 글꼴이 있어야 함 |
 | `GuiScale` | `0` | `0`이면 화면 크기에 맞춤. 표식 위치가 미니맵과 어긋날 때만 바꾸세요 |
 | `[Categories]` 각 항목 | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other` |

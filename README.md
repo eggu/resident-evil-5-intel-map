@@ -54,6 +54,7 @@ Edit the INI only while the game is closed.
 |---|---|---|
 | `Enabled` | `1` | Show markers |
 | `ItemNames` | `1` | Item names |
+| `OtherFloorNames` | `1` | Names of the faded markers on another floor |
 | `EdgeArrows` | `1` | Arrows on the minimap edge for items outside it |
 | `DuringGpsNoise` | `1` | Keep markers while the minimap shows "GPS UNAVAILABLE"; you appear as a green arrow |
 | `NoiseCover` | `85` | How much the "GPS UNAVAILABLE" noise is covered, in percent (`100` hides it) |
@@ -63,7 +64,7 @@ Edit the INI only while the game is closed.
 | `WorldRange` | `30` | Range of the on-screen markers (meters, 5–200) |
 | `ChapterStats` | `1` | Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank) |
 | `MarkerSize` | `4` | Marker size (pixels at 1080p, 2–20) |
-| `NameSize` | `15` | Name size (pixels at 1080p, 8–36) |
+| `NameSize` | `14` | Name size (pixels at 1080p, 8–36) |
 | `Language` | `en` | `en`, `ko`, or `auto` (Windows language). Korean needs a Hangul font in Windows |
 | `GuiScale` | `0` | `0` fits the screen. Change it only if markers do not line up with the minimap |
 | `[Categories]` entries | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other` |

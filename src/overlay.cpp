@@ -285,7 +285,7 @@ static void draw_emblem(ImDrawList *d, const Marker &m, const Settings &settings
     }
     fill_star(d, ImVec2(x, y), r + 1.5f, with_alpha(kOutline, color >> 24 == 0xff ? 0xc0 : 0x50));
     fill_star(d, ImVec2(x, y), r, color);
-    if (settings.names && !m.otherFloor) { // another floor's markers go without names, so they do not cover this floor's
+    if (settings.names && (settings.otherFloorNames || !m.otherFloor)) {
         char label[32];
         if (scoreStar)
             snprintf(label, sizeof label, "%s", T("Score star", "스코어 스타"));
@@ -483,7 +483,7 @@ static void draw_bonus(ImDrawList *d, const FontTexture &font, const Marker &m, 
         return;
     }
     draw_action_icon(d, ImVec2(x, y), r, color, time ? "T" : "C");
-    if (!settings.names || m.otherFloor)
+    if (!settings.names || (m.otherFloor && !settings.otherFloorNames))
         return;
     const char *timeLabel = T("Time bonus", "시간 보너스");
     float width = time ? text_size(timeLabel).x : draw_item_label(nullptr, font, m.id, ImVec2(), settings.nameSize, color);
@@ -506,7 +506,7 @@ static void draw_puzzle(ImDrawList *d, const FontTexture &font, const Marker &m,
         return;
     }
     draw_action_icon(d, ImVec2(x, y), r, color, "!");
-    if (settings.names && !m.otherFloor) {
+    if (settings.names && (settings.otherFloorNames || !m.otherFloor)) {
         const char *coop = T("Co-op", "협력");
         char more[8] = "";
         if (m.more)
@@ -602,10 +602,12 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
                 draw_crate(draw, p, r, color);
             if (!random)
                 draw_shape(draw, categoryShapes[category], p, m.kind == KindItem ? r : r * .6f, color);
-            if (settings.names && !random && !m.otherFloor) { // another floor's markers go without names
+            if (settings.names && !random && (settings.otherFloorNames || !m.otherFloor)) {
                 const uint32_t *have = settings.newTreasures == TreasuresNotHeld ? s.treasuresHeld : s.treasuresObtained;
                 bool fresh = settings.newTreasures != TreasuresOff && s.treasuresValid && treasure_missing(have, m.id);
                 ImU32 name = fresh ? kNewTreasureColor : 0xffffffff;
+                if (m.otherFloor)
+                    name = with_alpha(name, 0x90);
                 float width = draw_item_label(nullptr, font, m.id, ImVec2(), settings.nameSize, name);
                 draw_item_label(draw, font, m.id, ImVec2(label_x(p.x, r * 1.6f + 2, width, a.x, b.x), p.y - settings.nameSize / 2),
                                 settings.nameSize, name);
@@ -721,6 +723,7 @@ static void map_tab(Settings &s) {
     ImGui::SliderFloat(T("Range", "거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SeparatorText(T("Display", "표시"));
     ImGui::Checkbox(T("Item names", "아이템 이름"), &s.names);
+    ImGui::Checkbox(T("Names of faded markers on another floor", "다른 층의 흐린 표식 이름"), &s.otherFloorNames);
     panel_icon(IconEdgeArrow);
     ImGui::Checkbox(T("Arrows at the edge for items outside the minimap", "미니맵 밖 아이템은 가장자리 화살표"), &s.offMap);
     panel_icon(IconPlayerArrow);
