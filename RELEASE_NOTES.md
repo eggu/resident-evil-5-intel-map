@@ -1,3 +1,9 @@
+# RE5 Intel Map 1.0.2
+
+- Fixed large framerate drops on some Windows PCs.
+
+To update, replace `RE5.AnnotatedMap.asi` in the game folder. Your `RE5.AnnotatedMap.ini` settings can stay.
+
 # RE5 Intel Map 1.0.1
 
 - Fixed the game sometimes closing at startup with a "Program integrity check failed" warning, which happened more often with several mods installed.

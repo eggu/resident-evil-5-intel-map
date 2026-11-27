@@ -14,7 +14,7 @@
 #include "map.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
-const char *const kVersion = "RE5 Intel Map 1.0.1";
+const char *const kVersion = "RE5 Intel Map 1.0.2";
 static const uintptr_t kRenderer = 0x12345d4;
 static const unsigned kRendererDevice = 0x34;
 
@@ -36,39 +36,25 @@ void log_line(const char *line) {
         fclose(f);
     }
 }
-// VirtualQuery is a system call (slow under Wine) and the game walks hundreds of objects per frame, so the
-// executable's own image is always readable and other committed regions are remembered until the next
-// readable_cache_reset() (once per frame on each thread).
-static uintptr_t imageStart, imageEnd;
-struct Region { uintptr_t start, end; };
-static const int kRegionCache = 32;
-static thread_local Region regions[kRegionCache];
-static thread_local int regionCount, regionNext;
-void readable_cache_reset() { regionCount = 0; }
+// Hot path: the game walks hundreds of objects per frame. VirtualQuery costs ~40 us per call on Windows 10 (frame
+// drops reported on Nexus), so ordinary memory gets a guarded read instead (nanoseconds when it does not fault).
+// The game's own image is never touched here, only asked about: its Enigma protector rewrites the PE header and
+// trips its integrity check if pages are read while it unpacks. Fixed bounds, re5dx9.exe 1.2.0 SizeOfImage 0x1929000.
+// Once the game runs (install()), the whole image counts as readable without asking.
+static const uintptr_t kExeBegin = 0x400000, kExeEnd = 0x400000 + 0x1929000;
+static uintptr_t imageReadyEnd; // kExeEnd after the game has started, 0 before
 bool readable(const void *p, size_t n) {
-    uintptr_t start = (uintptr_t)p, end = start + n;
-    if (!p || end < start)
+    const uintptr_t at = (uintptr_t)p;
+    if (at < 0x10000 || at + n < at) // null page and below, or wrapping round
         return false;
-    if (start >= imageStart && end <= imageEnd)
+    if (at >= kExeBegin && at + n <= imageReadyEnd)
         return true;
-    for (int i = 0; i < regionCount; i++)
-        if (start >= regions[i].start && end <= regions[i].end)
-            return true;
-    MEMORY_BASIC_INFORMATION m;
-    if (!VirtualQuery(p, &m, sizeof m) || m.State != MEM_COMMIT || (m.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
-        return false;
-    Region r{(uintptr_t)m.BaseAddress, (uintptr_t)m.BaseAddress + m.RegionSize};
-    regions[regionNext] = r;
-    regionNext = (regionNext + 1) % kRegionCache;
-    if (regionCount < kRegionCache)
-        regionCount++;
-    return end <= r.end;
-}
-static void find_image() {
-    BYTE *base = (BYTE *)GetModuleHandle(nullptr);
-    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
-    imageStart = (uintptr_t)base;
-    imageEnd = imageStart + nt->OptionalHeader.SizeOfImage;
+    if (at < kExeEnd && at + n > kExeBegin) {
+        MEMORY_BASIC_INFORMATION m;
+        return VirtualQuery(p, &m, sizeof m) && m.State == MEM_COMMIT && !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) &&
+               at + n <= (uintptr_t)m.BaseAddress + m.RegionSize;
+    }
+    return !IsBadReadPtr(p, n);
 }
 
 // ---- Settings ----
@@ -478,7 +464,6 @@ static DWORD WINAPI install(void *) {
     load_settings();
     if ((uintptr_t)GetModuleHandle(nullptr) != 0x400000)
         return log_line("Unsupported image base; disabled"), 0;
-    find_image();
     // The executable is packed; wait for the unpacked code before checking it.
     unsigned i = 0;
     while (!game_anchors_match() && ++i < 2400)
@@ -491,6 +476,7 @@ static DWORD WINAPI install(void *) {
         return log_line("Game window did not appear; disabled"), 0;
     Sleep(3000);
     log_line("Game running; patching now");
+    imageReadyEnd = kExeEnd;
     MH_STATUS status = MH_Initialize();
     if (status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED)
         return log_line("MinHook initialization failed"), 0;

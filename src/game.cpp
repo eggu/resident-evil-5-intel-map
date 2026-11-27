@@ -1071,7 +1071,6 @@ int capture_problem() { return problem; }
 static void capture(BYTE *map, const Settings &settings, bool noise) {
     static Snapshot s; // game thread only
     memset(&s, 0, sizeof s);
-    readable_cache_reset();
     if (!map_viewport(map, s))
         return void(InterlockedExchange(&problem, CaptureNoViewport));
     s.map = map;

@@ -901,7 +901,6 @@ bool overlay_wanted(bool panelOpen) {
     return panelOpen || (frameSettings.enabled && frameSettings.developer) || mapOpacity > 0;
 }
 void draw_overlay(IDirect3DDevice9 *device, bool panelOpen) {
-    readable_cache_reset();
     const Snapshot &s = frameSnapshot;
     const Settings &settings = frameSettings;
     koreanWanted = korean_wanted(settings);

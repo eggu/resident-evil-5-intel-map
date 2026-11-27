@@ -53,7 +53,6 @@ void back_buffer_size(int &width, int &height); // developer panel: compared wit
 
 // ---- Memory access ----
 bool readable(const void *p, size_t n);
-void readable_cache_reset(); // call once per frame on each thread that uses readable()
 template <typename T> static T get(const BYTE *base, unsigned offset) {
     T v;
     memcpy(&v, base + offset, sizeof v);
