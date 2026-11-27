@@ -14,7 +14,7 @@
 #include "map.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
-const char *const kVersion = "RE5 Intel Map 1.0.0";
+const char *const kVersion = "RE5 Intel Map 1.0.1";
 static const uintptr_t kRenderer = 0x12345d4;
 static const unsigned kRendererDevice = 0x34;
 
@@ -387,7 +387,7 @@ static HRESULT WINAPI present(IDirect3DDevice9 *device, const RECT *src, const R
         if (inputReady)
             poll_keys();
         ImGui::GetIO().MouseDrawCursor = capturing();
-        draw_frame(device);
+        if (!(photo_hud_state() & 8u)) draw_frame(device);
     }
     LeaveCriticalSection(&guiLock);
     return originalPresent(device, src, dst, window, dirty);
@@ -436,6 +436,36 @@ static void install_gui() {
     log_line("D3D9 device unavailable; overlay disabled");
 }
 
+// re5dx9.exe is wrapped in Enigma Protector: it decrypts the game while it starts and checks the image, and a patch in
+// that window makes the game quit with "Program integrity check failed". Nothing is patched before the game's entry
+// point has run (CRT security cookie 0x11ac150 initialised, its complement next to it), its own window (class
+// MTFramework) exists and 3 s have passed. Never on a timeout.
+static bool entry_point_passed() {
+    const uint32_t *cookie = (const uint32_t *)0x11ac150;
+    return readable(cookie, 8) && cookie[0] != 0xbb40e64e && cookie[1] == ~cookie[0];
+}
+static BOOL CALLBACK find_game_window(HWND window, LPARAM found) {
+    DWORD pid = 0;
+    char name[32];
+    GetWindowThreadProcessId(window, &pid);
+    if (pid == GetCurrentProcessId() && GetClassNameA(window, name, sizeof name) && !strcmp(name, "MTFramework")) {
+        *(HWND *)found = window;
+        return FALSE;
+    }
+    return TRUE;
+}
+static bool game_window_up() {
+    HWND window = nullptr;
+    EnumWindows(find_game_window, (LPARAM)&window);
+    return window != nullptr;
+}
+static bool wait_for(bool (*ready)(), DWORD timeout) {
+    for (DWORD start = GetTickCount(); !ready(); Sleep(20))
+        if (GetTickCount() - start > timeout)
+            return false;
+    return true;
+}
+
 static DWORD WINAPI install(void *) {
     // The previous run's log is kept as RE5.AnnotatedMap.prev.log (a restart used to wipe findings not yet read).
     char previous[MAX_PATH + 8];
@@ -455,6 +485,12 @@ static DWORD WINAPI install(void *) {
         Sleep(50);
     if (i == 2400)
         return log_line("Unsupported game version or code unavailable; disabled"), 0;
+    if (!wait_for(entry_point_passed, 120000))
+        return log_line("Game entry point not reached; disabled (no patch before the integrity check)"), 0;
+    if (!wait_for(game_window_up, 300000))
+        return log_line("Game window did not appear; disabled"), 0;
+    Sleep(3000);
+    log_line("Game running; patching now");
     MH_STATUS status = MH_Initialize();
     if (status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED)
         return log_line("MinHook initialization failed"), 0;

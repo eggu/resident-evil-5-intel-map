@@ -8,6 +8,7 @@
 #include "imgui.h"
 #include "geometry.h"
 #include "map.h"
+#include "map_fade.h"
 #include "re5_items.h"
 
 // ---- Language ----
@@ -860,28 +861,67 @@ static void debug_ui(const Snapshot &s, bool fresh, const FontTexture &font, con
 }
 
 // The minimap is drawn by the game every frame while it is shown.
-static bool map_fresh(const Snapshot &s, const Settings &settings) { return settings.enabled && s.tick && GetTickCount() - s.tick < 250; }
+unsigned photo_hud_state() {
+    using PhotoHudState = unsigned (*)();
+    static const auto photoHud = []() -> PhotoHudState {
+        HMODULE module = GetModuleHandleW(L"RE5.PhotoMode.asi");
+        const FARPROC proc = module ? GetProcAddress(module, "RE5PhotoModeHudState") : nullptr;
+        PhotoHudState query;
+        static_assert(sizeof query == sizeof proc);
+        memcpy(&query, &proc, sizeof query);
+        return query;
+    }();
+    return photoHud ? photoHud() : 0;
+}
+
+static Snapshot frameSnapshot;
+static Settings frameSettings;
+static bool mapFresh;
+static int mapOpacity;
+
 bool overlay_wanted(bool panelOpen) {
-    static Snapshot s;
-    read_snapshot(s);
-    Settings settings = current();
-    return panelOpen || (settings.enabled && settings.developer) || map_fresh(s, settings);
+    read_snapshot(frameSnapshot);
+    frameSettings = current();
+    const DWORD now = GetTickCount();
+    const unsigned state = photo_hud_state();
+    static uint32_t lastCapture;
+    // A Present without a new map draw (or GPS noise update) has no minimap to annotate.
+    const bool captured = frameSnapshot.captureSequence != lastCapture;
+    lastCapture = frameSnapshot.captureSequence;
+    // The game can skip minimap draws while frozen or while a photo is rendering.
+    static bool visible;
+    visible = frameSettings.enabled && (captured || ((state & 1u) && visible));
+    const bool photoHudHidden = (state & 2u) != 0;
+    mapFresh = visible && !photoHudHidden;
+
+    static MapFade fade;
+    static bool wasPhotoHudHidden;
+    mapOpacity = fade.update(now, mapFresh, photoHudHidden || wasPhotoHudHidden);
+    wasPhotoHudHidden = photoHudHidden;
+    return panelOpen || (frameSettings.enabled && frameSettings.developer) || mapOpacity > 0;
 }
 void draw_overlay(IDirect3DDevice9 *device, bool panelOpen) {
-    static Snapshot s;
     readable_cache_reset();
-    read_snapshot(s);
-    Settings settings = current();
+    const Snapshot &s = frameSnapshot;
+    const Settings &settings = frameSettings;
     koreanWanted = korean_wanted(settings);
     koreanText = koreanWanted && korean_font();
     if (koreanText)
         ImGui::PushFont(korean_font());
-    bool fresh = map_fresh(s, settings);
     FontTexture font = font_texture(device);
-    if (fresh)
+    if (mapOpacity > 0) {
+        ImDrawList *draw = ImGui::GetBackgroundDrawList();
+        const int first = draw->VtxBuffer.Size;
         draw_map(s, settings, font);
+        if (mapOpacity < MapFade::durationMs)
+            for (int i = first; i < draw->VtxBuffer.Size; i++) {
+                ImU32 &color = draw->VtxBuffer[i].col;
+                const ImU32 alpha = (color >> IM_COL32_A_SHIFT) * mapOpacity / MapFade::durationMs;
+                color = (color & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
+            }
+    }
     if (settings.enabled && settings.developer)
-        debug_ui(s, fresh, font, settings);
+        debug_ui(s, mapFresh, font, settings);
     if (panelOpen)
         panel_ui();
     if (koreanText)

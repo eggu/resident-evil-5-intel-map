@@ -1246,8 +1246,8 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
     read_mercenaries(s);
     if (settings.diagnosticLog)
         record_diagnostics();
-    s.tick = GetTickCount();
     AcquireSRWLockExclusive(&snapshotLock);
+    s.captureSequence = snapshot.captureSequence + 1;
     snapshot = s;
     ReleaseSRWLockExclusive(&snapshotLock);
 }
@@ -1262,6 +1262,7 @@ static void timed_capture(BYTE *map, const Settings &settings, bool noise) {
     ReleaseSRWLockExclusive(&snapshotLock);
 }
 static void THISCALL map_draw_detour(BYTE *map) {
+    if (photo_hud_state() & (2u | 4u)) return;
     originalMapDraw(map);
     static bool logged = false;
     if (!logged) {
@@ -1275,7 +1276,7 @@ static void THISCALL map_draw_detour(BYTE *map) {
 // Normal frames are captured by the draw hook; the update only matters while the noise hides the map.
 static void THISCALL map_update_detour(BYTE *map) {
     originalMapUpdate(map);
-    if (!get<BYTE>(map, kMapShown) || !get<BYTE>(map, kMapNoise))
+    if ((photo_hud_state() & 2u) || !get<BYTE>(map, kMapShown) || !get<BYTE>(map, kMapNoise))
         return;
     Settings settings = current();
     if (settings.enabled && settings.gpsNoise)

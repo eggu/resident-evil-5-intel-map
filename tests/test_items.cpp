@@ -4,6 +4,7 @@
 #include <cstdio>
 #include "../src/geometry.h"
 #include "../src/items.h"
+#include "../src/map_fade.h"
 #include "../src/re5_items.h"
 #include "../src/rank.h"
 
@@ -14,6 +15,21 @@ static void put_floor(unsigned char *table, int index, int id, float base) {
 }
 
 int main() {
+    MapFade fade;
+    assert(fade.update(1000, false) == 0);
+    assert(fade.update(1100, true) == 0);
+    assert(fade.update(1160, true) == 60);
+    assert(fade.update(1190, false) == 0); // hide immediately during fade-in
+    assert(fade.update(1220, true) == 0);
+    assert(fade.update(1280, true) == 60);
+    assert(fade.update(1500, true) == MapFade::durationMs);
+    assert(fade.update(2000, false) == 0);
+    assert(fade.update(2180, false) == 0);
+    assert(fade.update(2200, true, true) == MapFade::durationMs);
+    assert(fade.update(2210, false, true) == 0);
+    assert(fade.update(2220, true, true) == MapFade::durationMs);
+    assert(fade.update(2230, false) == 0);
+
     assert(item_id_from_class("uIt0301") == 0x301);
     assert(item_id_from_class("uIt050A") == 0x50a);
     assert(item_id_from_class("uItem") == -1);

@@ -1,3 +1,10 @@
+# RE5 Intel Map 1.0.1
+
+- Fixed the game sometimes closing at startup with a "Program integrity check failed" warning, which happened more often with several mods installed.
+- Map markers now fade in smoothly when the minimap appears and disappear at the same moment the minimap does.
+
+To update, replace `RE5.AnnotatedMap.asi` in the game folder. Your `RE5.AnnotatedMap.ini` settings can stay.
+
 # RE5 Intel Map 1.0.0
 
 First release. Shows nearby items, containers, BSAA emblems and chapter stats on the Resident Evil 5 minimap (Steam, DX9).

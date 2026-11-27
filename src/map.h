@@ -72,7 +72,7 @@ enum AreaKind : uint8_t { AreaCheckpoint, AreaDoor, AreaEvent, AreaExamine, Area
 struct Area { float x[4], y[4]; AreaKind kind; bool otherFloor, besideBreakable, hitOn; int sceNo, argSceNo, boot, status, taskStatus; };
 static const int kMaxMarkers = 384, kMaxObjects = 8, kMaxIds = 64, kMaxAreas = 160;
 struct Snapshot {
-    DWORD tick;
+    uint32_t captureSequence;
     float left, top, right, bottom, layoutScale, zoom, rotation; // minimap rectangle in 1280x720 HUD units
     int floor, units, markerCount, playerCount, setItemCount, hiddenCount, objectCount, idCount, areaCount, scenario, unavailable;
     float captureMs; // game-thread cost of building this snapshot
@@ -120,3 +120,5 @@ bool install_map_hook();
 // ---- Overlay (overlay.cpp); draw_overlay runs between ImGui::NewFrame and ImGui::Render ----
 bool overlay_wanted(bool panelOpen);
 void draw_overlay(IDirect3DDevice9 *device, bool panelOpen);
+
+unsigned photo_hud_state();
