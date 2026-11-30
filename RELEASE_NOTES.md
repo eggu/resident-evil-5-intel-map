@@ -4,6 +4,7 @@
 - BSAA emblems, score stars and missing collection treasures appear in both views by default. Missing treasures have their own setting.
 - Elite enemies use a circled red X. Ordinary and elite enemies have separate display settings.
 - The second and third AI partners added by Battle Buddy appear as pink arrows in The Mercenaries and The Mercenaries Reunion.
+- The Mercenaries and The Mercenaries Reunion show the team’s running kill count next to the score and rank.
 - Fixed an intermittent startup conflict that could leave the Intel Map overlay unavailable when several mods were installed.
 - F7 opens and closes the panel. When the mouse is outside it, game controls remain available.
 

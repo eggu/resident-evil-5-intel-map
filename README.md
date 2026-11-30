@@ -9,7 +9,7 @@ English | [한국어](README.ko.md)
 - Items on the ground, and containers with their contents, are marked by category color and shape with the item name.
 - Examine spots get a white `?`, and puzzles, devices and co-op actions an orange `!`.
 - Emblems, score stars and missing collection treasures appear on the minimap and in the game view by default. Other marker categories default to the minimap.
-- This chapter's time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank).
+- This chapter's time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: team kills, score and rank).
 - Markers stay while the minimap shows "GPS UNAVAILABLE": the noise is covered, and the minimap zooms in and turns with you.
 - Works in the main story, Lost in Nightmares, Desperate Escape and The Mercenaries.
 
@@ -79,7 +79,7 @@ In the Map tab, marker categories use `0` for off, `1` for minimap only, and `2`
 | `NoiseZoom` | `2.5` | Minimap zoom while "GPS UNAVAILABLE" is shown (1–4) |
 | `NoiseRotate` | `1` | Turn the minimap with you while "GPS UNAVAILABLE" is shown (facing up) |
 | `WorldRange` | `30` | Range of the on-screen markers (meters, 5–200) |
-| `ChapterStats` | `1` | Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank) |
+| `ChapterStats` | `1` | Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: team kills, score and rank) |
 | `MarkerSize` | `4` | Marker size (pixels at 1080p, 2–20) |
 | `NameSize` | `14` | Name size (pixels at 1080p, 8–36) |
 | `Language` | `en` | `en`, `ko`, or `auto` (Windows language). Korean needs a Hangul font in Windows |

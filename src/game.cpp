@@ -32,11 +32,12 @@ static const unsigned kStartCharacter = 0x273c4;
 static const uintptr_t kChapterRankTables = 0x10caf50;
 static const int kChapterCount = 16, kMaxRankSeconds = 359999;
 // Game-mode info [[0x12340a4] + 0x1042c]: +0x58 mode (2 and 5 are The Mercenaries), +0x5cc 0 = alone, +0x79e a
-// solo variant with its own table, +0x6b8 score (+0x690 bonus added at the end, 0x7227e1). Rank tables at
+// solo variant with its own table, +0x58c team kills, +0x6b8 score (+0x690 bonus added at the end, 0x7227e1). Rank tables at
 // 0x10cbdd0, 6 scores each (SS, S, A, B, C, D): 0 alone (90000 60000 40000 20000 10000 0), 1 duo (150000 120000
 // 80000 40000 20000 0), 2 the variant (400000 300000 150000 60000 30000 0); 0x722780 picks one, 0xc43240 ranks.
 static const uintptr_t kModeHolder = 0x12340a4, kMerceRank = 0xc43240, kMerceRankTables = 0x10cbdd0;
-static const unsigned kModeInfo = 0x1042c, kGameMode = 0x58, kMerceDuo = 0x5cc, kMerceVariant = 0x79e, kMerceScore = 0x6b8;
+static const unsigned kModeInfo = 0x1042c, kGameMode = 0x58, kMerceKills = 0x58c, kMerceDuo = 0x5cc, kMerceVariant = 0x79e,
+                      kMerceScore = 0x6b8;
 static const int kMerceRanks = 6;
 typedef int(THISCALL *MerceRankFn)(BYTE *, int, int);
 // Enemies: uEnemy (uCharacter) with HP at +0x1364 (s16); sAIWorld (0x11b1fcc) 0x7af9d0(unit) is the game's own check
@@ -899,7 +900,7 @@ static void read_mercenaries(BYTE *map, Snapshot &s, MarkerDisplay partners) {
     int score = get<int>(info, kMerceScore), rank = ((MerceRankFn)kMerceRank)(info, table, score);
     if (rank < 0 || rank >= kMerceRanks)
         return;
-    s.merce = Snapshot::Mercenaries{true, score, rank, rank > 0 ? scores[rank - 1] : -1};
+    s.merce = Snapshot::Mercenaries{true, score, rank, rank > 0 ? scores[rank - 1] : -1, get<int>(info, kMerceKills)};
 }
 static bool class_named(uintptr_t dti, const char *name, int &ok) { // a class address is only trusted if it names that class
     if (ok < 0)

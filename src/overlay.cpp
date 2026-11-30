@@ -482,11 +482,11 @@ static void draw_mercenaries(ImDrawList *d, const Snapshot &s, float right, floa
     static const char *const ranks[] = {"SS", "S", "A", "B", "C", "D"};
     char text[96];
     if (s.merce.next >= 0)
-        snprintf(text, sizeof text, T("Score %d   Rank %s   %s at %d", "점수 %d   랭크 %s   %s까지 %d"), s.merce.score, ranks[s.merce.rank],
-                 ranks[s.merce.rank - 1],
-                 s.merce.next);
+        snprintf(text, sizeof text, T("Kills %d   Score %d   Rank %s   %s at %d", "처치 %d   점수 %d   랭크 %s   %s까지 %d"),
+                 s.merce.kills, s.merce.score, ranks[s.merce.rank], ranks[s.merce.rank - 1], s.merce.next);
     else
-        snprintf(text, sizeof text, T("Score %d   Rank %s", "점수 %d   랭크 %s"), s.merce.score, ranks[s.merce.rank]);
+        snprintf(text, sizeof text, T("Kills %d   Score %d   Rank %s", "처치 %d   점수 %d   랭크 %s"),
+                 s.merce.kills, s.merce.score, ranks[s.merce.rank]);
     ImVec2 size = text_size(text), at(right - size.x, y);
     d->AddRectFilled(ImVec2(at.x - 3, at.y - 2), ImVec2(at.x + size.x + 3, at.y + size.y + 2), 0xa0000000, 3);
     add_text(d, at, 0xff80e0ff, text);
@@ -832,8 +832,8 @@ static void map_tab(Settings &s) {
                                ImGuiSliderFlags_AlwaysClamp))
             s.noiseCover = cover / 100;
     }
-    ImGui::Checkbox(T("Chapter time, accuracy, kills and deaths (Mercenaries: score and rank) under the minimap",
-                      "미니맵 아래 챕터 시간·명중률·처치·사망 (용병 모드: 점수와 랭크)"),
+    ImGui::Checkbox(T("Chapter stats under the minimap (Mercenaries: team kills, score and rank)",
+                      "미니맵 아래 챕터 기록 (용병 모드: 팀 처치 수·점수·랭크)"),
                     &s.chapterStats);
     ImGui::SliderFloat(T("Marker size", "표식 크기"), &s.markerSize, kMinMarker, kMaxMarker, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
                        ImGuiSliderFlags_AlwaysClamp);

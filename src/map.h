@@ -102,7 +102,7 @@ struct Snapshot {
     uint32_t treasuresObtained[2], treasuresHeld[2];
     int localPlayer, ownStats; // ownStats: the stats entry of the character played
     // The Mercenaries: score so far, its rank (0 = SS ... 5 = D) and the score the next rank needs (-1 at SS).
-    struct Mercenaries { bool valid; int score, rank, next; } merce;
+    struct Mercenaries { bool valid; int score, rank, next, kills; } merce;
     struct PartnerPosition { float x, y, aheadX, aheadY, world[3]; } extraPartners[2];
     int extraPartnerCount;
     Marker markers[kMaxMarkers];
