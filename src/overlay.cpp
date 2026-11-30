@@ -265,6 +265,25 @@ static void draw_player_arrow(ImDrawList *d, const Snapshot &s, const Settings &
     ImVec2 p = h.at(s.playerX, s.playerY), ahead = h.at(s.aheadX, s.aheadY);
     draw_edge_arrow(d, p, ImVec2(2 * p.x - ahead.x, 2 * p.y - ahead.y), settings.markerSize * 1.3f, kPlayerArrowColor);
 }
+static void draw_partner_arrow(ImDrawList *d, ImVec2 p, ImVec2 ahead, float r, ImU32 color) {
+    float dx = ahead.x - p.x, dy = ahead.y - p.y;
+    float length = std::hypot(dx, dy);
+    if (std::isfinite(length) && length > 1e-3f) {
+        dx /= length;
+        dy /= length;
+    } else {
+        dx = 0;
+        dy = -1;
+    }
+    const ImVec2 points[] = {
+        {p.x + dx * r, p.y + dy * r},
+        {p.x - (dx + dy) * r * .8f, p.y - (dy - dx) * r * .8f},
+        {p.x - dx * r * .35f, p.y - dy * r * .35f},
+        {p.x - (dx - dy) * r * .8f, p.y - (dy + dx) * r * .8f},
+    };
+    d->AddConcavePolyFilled(points, 4, color);
+    d->AddPolyline(points, 4, kOutline, ImDrawFlags_Closed, 1.f);
+}
 
 // ---- BSAA emblem: five-pointed star ----
 static const ImU32 kEmblemColor = 0xfff0c050; // ABGR light blue
@@ -303,14 +322,21 @@ static void draw_emblem(ImDrawList *d, const Marker &m, const Settings &settings
         add_text(d, ImVec2(label_x(x, r + 3, text_size(label).x, a.x, b.x), y - text_height() / 2), color, label);
     }
 }
-// ---- In the 3D view: emblems, score stars and museum treasures where they are ----
-// Is this treasure kind still missing by the pink-name rule (never obtained unless that is set to "not held")?
-static bool treasure_still_missing(const Snapshot &s, const Settings &settings, int id) {
-    const uint32_t *have = settings.newTreasures == TreasuresNotHeld ? s.treasuresHeld : s.treasuresObtained;
-    return s.treasuresValid && treasure_missing(have, id);
+// ---- Markers projected into the game view ----
+static const ImU32 kTimeBonusColor = 0xff60e060, kComboBonusColor = 0xff30d0ff;
+static const ImU32 kPartnerColor = IM_COL32(232, 145, 194, 255);
+
+static bool world_screen_point(const Snapshot &s, const Settings &settings, float x, float y, float z, ImVec2 &p, float &meters) {
+    float dx = x - s.playerWorld[0], dy = y - s.playerWorld[1], dz = z - s.playerWorld[2];
+    float u, v;
+    meters = std::sqrt(dx * dx + dy * dy + dz * dz) / 100;
+    if (!std::isfinite(meters) || meters > settings.worldRange || !project_view(s.viewProj, x, y, z, u, v) ||
+        u < 0 || u > 1 || v < 0 || v > 1)
+        return false;
+    ImVec2 size = ImGui::GetIO().DisplaySize;
+    p = ImVec2(u * size.x, v * size.y);
+    return true;
 }
-// Text on a dark band, as item names are drawn, so it reads over a model of the same color (the cyan BSAA emblem,
-// user report 2026-11-23); returns its width.
 static float banded_text(ImDrawList *d, ImVec2 at, float size, ImU32 color, const char *text) {
     ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, text);
     d->AddRectFilled(ImVec2(at.x - 2, at.y - 1), ImVec2(at.x + extent.x + 2, at.y + extent.y + 1), 0x99000000, 2);
@@ -318,52 +344,104 @@ static float banded_text(ImDrawList *d, ImVec2 at, float size, ImU32 color, cons
     return extent.x;
 }
 static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &settings, const FontTexture &font, const Marker &m) {
-    bool star = m.kind == KindEmblem || m.kind == KindScoreStar;
-    bool treasure = (m.kind == KindItem || m.kind == KindCrate) && treasure_index(m.id) >= 0;
-    if (!star && !treasure)
+    ImVec2 p;
+    float meters;
+    if (marker_display(settings, s, m) != MarkerBoth || !world_screen_point(s, settings, m.wx, m.wy, m.wz, p, meters))
         return;
-    bool missing = treasure && treasure_still_missing(s, settings, m.id);
-    if (treasure && settings.worldMarkers == WorldMissing && s.treasuresValid && !missing)
-        return;
-    float dx = m.wx - s.playerWorld[0], dy = m.wy - s.playerWorld[1], dz = m.wz - s.playerWorld[2];
-    float meters = std::sqrt(dx * dx + dy * dy + dz * dz) / 100;
-    float u, v;
-    if (meters > settings.worldRange || !project_view(s.viewProj, m.wx, m.wy, m.wz, u, v) || u < 0 || u > 1 || v < 0 || v > 1)
-        return;
-    ImVec2 size = ImGui::GetIO().DisplaySize, p(u * size.x, v * size.y); // the 3D view fills the back buffer
     float r = settings.markerSize * 1.4f;
-    ImU32 color = m.kind == KindScoreStar ? kScoreStarColor : star ? kEmblemColor : categoryColors[CatTreasure];
-    float textX = p.x + r + 4, nameY = p.y - settings.nameSize / 2;
-    if (star) { // dark edge, white rim, color: stands out on the emblem model itself
+    ImU32 color = 0xffffffff;
+    const char *label = nullptr;
+    char emblem[24];
+    int item = -1;
+    switch (m.kind) {
+    case KindEnemy:
+    case KindEliteEnemy:
+        draw_enemy_glyph(d, p, r, m.kind == KindEliteEnemy, 0xff);
+        return;
+    case KindEmblem:
+    case KindScoreStar:
+        color = m.kind == KindScoreStar ? kScoreStarColor : kEmblemColor;
         fill_star(d, p, r + 3.5f, 0xe0000000);
         fill_star(d, p, r + 1.5f, 0xffffffff);
         fill_star(d, p, r, color);
-        char label[32];
         if (m.kind == KindScoreStar)
-            snprintf(label, sizeof label, "%s", T("Score star", "스코어 스타"));
-        else if (m.id >= 0)
-            snprintf(label, sizeof label, "BSAA %d", m.id + 1);
+            label = T("Score star", "스코어 스타");
+        else if (m.id >= 0) {
+            snprintf(emblem, sizeof emblem, "BSAA %d", m.id + 1);
+            label = emblem;
+        } else
+            label = "BSAA";
+        break;
+    case KindPuzzle:
+    case KindCoop:
+        color = areaColors[AreaDevice];
+        draw_action_icon(d, p, r, color, "!");
+        if (m.kind == KindCoop)
+            label = T("Co-op", "협력");
         else
-            snprintf(label, sizeof label, "BSAA");
-        textX += banded_text(d, ImVec2(textX, nameY), settings.nameSize, color, label) + 4; // bands meet: one strip
-    } else {
-        draw_shape(d, categoryShapes[CatTreasure], p, r, color);
-        ImU32 name = missing && settings.newTreasures != TreasuresOff ? kNewTreasureColor : 0xffffffff;
-        textX += draw_item_label(d, font, m.id, ImVec2(textX, p.y - settings.nameSize / 2), settings.nameSize, name) + 4;
+            item = m.id;
+        break;
+    case KindTimeBonus:
+        color = kTimeBonusColor;
+        draw_action_icon(d, p, r, color, "T");
+        label = T("Time bonus", "시간 보너스");
+        break;
+    case KindRandomCrate:
+        draw_crate(d, p, r, color);
+        break;
+    case KindItem:
+    case KindCrate:
+        item = m.id;
+        if (m.kind == KindItem && m.id == kComboBonus) {
+            color = kComboBonusColor;
+            draw_action_icon(d, p, r, color, "C");
+        } else {
+            Category cat = item_category(m.id);
+            color = categoryColors[cat];
+            if (m.kind == KindCrate)
+                draw_crate(d, p, r, color);
+            draw_shape(d, categoryShapes[cat], p, m.kind == KindCrate ? r * .6f : r, color);
+        }
+        break;
+    }
+    if (!settings.names)
+        return;
+    float textX = p.x + r + 4, nameY = p.y - settings.nameSize / 2;
+    if (label)
+        textX += banded_text(d, ImVec2(textX, nameY), settings.nameSize, color, label) + 4;
+    if (item >= 0) {
+        bool missing = settings.newTreasures != TreasuresOff && treasure_is_missing(s, settings, item);
+        textX += draw_item_label(d, font, item, ImVec2(textX, nameY), settings.nameSize, missing ? kNewTreasureColor : 0xffffffff) + 4;
     }
     char distance[16];
     snprintf(distance, sizeof distance, "%.0f m", meters);
     banded_text(d, ImVec2(textX, nameY), settings.nameSize, 0xffd0d0d0, distance);
 }
 static void draw_world(const Snapshot &s, const Settings &settings, const FontTexture &font) {
-    if (!settings.worldMarkers || !s.viewValid || !s.hasPlayer)
+    if (!s.viewValid || !s.hasPlayer)
         return;
     ImDrawList *d = ImGui::GetBackgroundDrawList();
     for (int i = 0; i < s.markerCount; i++)
         draw_world_marker(d, s, settings, font, s.markers[i]);
+    for (int i = 0; i < s.areaCount; i++) {
+        const Area &a = s.areas[i];
+        MarkerDisplay mode = a.kind == AreaExamine ? settings.examine : a.kind == AreaDevice ? settings.devices : MarkerOff;
+        ImVec2 p;
+        float meters;
+        if (mode == MarkerBoth && world_screen_point(s, settings, a.wx, a.wy, a.wz, p, meters))
+            draw_action_icon(d, p, settings.markerSize * 1.4f, areaColors[a.kind], a.kind == AreaExamine ? "?" : "!");
+    }
+    if (settings.partners == MarkerBoth)
+        for (int i = 0; i < s.extraPartnerCount; i++) {
+            const float *w = s.extraPartners[i].world;
+            ImVec2 p;
+            float meters;
+            if (world_screen_point(s, settings, w[0], w[1], w[2], p, meters))
+                draw_partner_arrow(d, p, ImVec2(p.x, p.y - 1), settings.markerSize * 1.7f, kPartnerColor);
+        }
     float u, v;
     if (settings.developer && project_view(s.viewProj, s.playerWorld[0], s.playerWorld[1], s.playerWorld[2], u, v)) {
-        ImVec2 size = ImGui::GetIO().DisplaySize, p(u * size.x, v * size.y); // should sit at the player's feet
+        ImVec2 size = ImGui::GetIO().DisplaySize, p(u * size.x, v * size.y);
         d->AddLine(ImVec2(p.x - 10, p.y), ImVec2(p.x + 10, p.y), 0xffffffff, 2);
         d->AddLine(ImVec2(p.x, p.y - 10), ImVec2(p.x, p.y + 10), 0xffffffff, 2);
     }
@@ -446,6 +524,8 @@ static void draw_areas(ImDrawList *draw, const Snapshot &s, const Settings &sett
     ImVec2 center((a.x + b.x) / 2, (a.y + b.y) / 2);
     for (int i = 0; i < s.areaCount; i++) {
         const Area &area = s.areas[i];
+        if ((area.kind == AreaExamine && !settings.examine) || (area.kind == AreaDevice && !settings.devices))
+            continue;
         ImU32 color = areaColors[area.kind];
         if (area.otherFloor)
             color = with_alpha(color, kOtherFloorAlpha);
@@ -475,7 +555,6 @@ static void draw_areas(ImDrawList *draw, const Snapshot &s, const Settings &sett
 
 // Important interaction: a use-item spot with the item it still takes (and "+N" when it takes more), or a co-op spot.
 // The Mercenaries bonuses: the time bonus hourglass (green "T") and the combo bonus item (yellow "C", game name).
-static const ImU32 kTimeBonusColor = 0xff60e060, kComboBonusColor = 0xff30d0ff;
 static void draw_bonus(ImDrawList *d, const FontTexture &font, const Marker &m, const Settings &settings, const Hud &h, ImVec2 a,
                        ImVec2 b, ImVec2 center) {
     bool time = m.kind == KindTimeBonus;
@@ -502,8 +581,6 @@ static void draw_bonus(ImDrawList *d, const FontTexture &font, const Marker &m, 
 }
 static void draw_puzzle(ImDrawList *d, const FontTexture &font, const Marker &m, const Settings &settings, const Hud &h, ImVec2 a,
                         ImVec2 b, ImVec2 center) {
-    if (!settings.devices)
-        return;
     ImU32 color = m.otherFloor ? with_alpha(areaColors[AreaDevice], kOtherFloorAlpha) : areaColors[AreaDevice];
     ImVec2 at = h.at(m.x, m.y);
     float r = settings.markerSize, x = at.x, y = at.y;
@@ -556,7 +633,7 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
     draw_world(s, settings, font);
     if (settings.developer)
         draw->AddRect(a, b, 0xff00ff00);
-    if (settings.emblems) // outside the clip: one line under the minimap, emblems on the left, rank on the right
+    if (s.stage / 100 == 7 ? settings.scoreStars : settings.emblems) // outside the clip: one line under the minimap, emblems on the left, rank on the right
         draw_emblem_count(draw, s, a, b);
     if (settings.chapterStats && s.merce.valid)
         draw_mercenaries(draw, s, b.x, b.y + 4);
@@ -570,15 +647,14 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
     for (int pass = 0; pass < 2; pass++) // other floors first, so the current floor stays on top
         for (int i = 0; i < s.markerCount; i++) {
             const Marker &m = s.markers[i];
-            if (m.otherFloor != (pass == 0))
+            if (m.otherFloor != (pass == 0) || marker_display(settings, s, m) == MarkerOff)
                 continue;
             if (m.kind == KindEnemy || m.kind == KindEliteEnemy) {
                 draw_enemy(draw, m, settings, h, a, b);
                 continue;
             }
             if (m.kind == KindTimeBonus || (m.kind == KindItem && m.id == kComboBonus)) {
-                if (settings.merceBonuses)
-                    draw_bonus(draw, font, m, settings, h, a, b, center);
+                draw_bonus(draw, font, m, settings, h, a, b, center);
                 continue;
             }
             if (m.kind == KindPuzzle || m.kind == KindCoop) {
@@ -586,14 +662,11 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
                 continue;
             }
             if (m.kind == KindEmblem || m.kind == KindScoreStar) {
-                if (settings.emblems)
-                    draw_emblem(draw, m, settings, h, a, b, center);
+                draw_emblem(draw, m, settings, h, a, b, center);
                 continue;
             }
             bool random = m.kind == KindRandomCrate;
             Category category = random ? CatOther : item_category(m.id);
-            if (random ? !settings.randomCrates : !settings.show[category])
-                continue;
             ImU32 color = random ? 0xffffffff : categoryColors[category];
             if (m.otherFloor)
                 color = with_alpha(color, kOtherFloorAlpha);
@@ -610,8 +683,7 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
             if (!random)
                 draw_shape(draw, categoryShapes[category], p, m.kind == KindItem ? r : r * .6f, color);
             if (settings.names && !random && (settings.otherFloorNames || !m.otherFloor)) {
-                const uint32_t *have = settings.newTreasures == TreasuresNotHeld ? s.treasuresHeld : s.treasuresObtained;
-                bool fresh = settings.newTreasures != TreasuresOff && s.treasuresValid && treasure_missing(have, m.id);
+                bool fresh = settings.newTreasures != TreasuresOff && treasure_is_missing(s, settings, m.id);
                 ImU32 name = fresh ? kNewTreasureColor : 0xffffffff;
                 if (m.otherFloor)
                     name = with_alpha(name, 0x90);
@@ -625,6 +697,17 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
                 add_text(draw, ImVec2(p.x - r, p.y + r + 1), color, label);
             }
         }
+    for (int i = 0; settings.partners && i < s.extraPartnerCount; i++) {
+        const auto &partner = s.extraPartners[i];
+        ImVec2 p = h.at(partner.x, partner.y);
+        float arrowSize = r * 1.3f;
+        if (clamp_to_rect(p.x, p.y, a.x, a.y, b.x, b.y, arrowSize + 1)) {
+            if (settings.offMap)
+                draw_edge_arrow(draw, p, center, r, kPartnerColor);
+        } else {
+            draw_partner_arrow(draw, p, h.at(partner.aheadX, partner.aheadY), arrowSize, kPartnerColor);
+        }
+    }
     if (s.noise && s.hasPlayer) // the game hides its own arrow during the noise
         draw_player_arrow(draw, s, settings, h);
     if (settings.developer && s.hasPlayer) { // where the mod puts the player, to compare with the game's arrow
@@ -644,7 +727,8 @@ static void shape_icon(Category c) {
     ImGui::SameLine();
 }
 // The marker each panel option draws, in front of its row like the category shapes.
-enum PanelIcon { IconRandomCrate, IconEnemy, IconStars, IconPinkName, IconBonuses, IconExamine, IconInteraction, IconWorld,
+enum PanelIcon { IconRandomCrate, IconPinkName, IconExamine, IconInteraction, IconEnemy, IconEliteEnemy,
+                 IconEmblem, IconScoreStar, IconTimeBonus, IconComboBonus, IconPartner,
                  IconEdgeArrow, IconPlayerArrow };
 static void panel_glyph(ImDrawList *d, ImVec2 p, float r, ImU32 color, const char *glyph) { // ring and letter at panel size
     d->AddCircleFilled(p, r, with_alpha(0xff000000, 0xa0));
@@ -655,29 +739,20 @@ static void panel_glyph(ImDrawList *d, ImVec2 p, float r, ImU32 color, const cha
 static void panel_icon(PanelIcon icon) {
     ImVec2 at = ImGui::GetCursorScreenPos();
     float h = ImGui::GetFrameHeight(), r = h * .3f;
-    ImVec2 c(at.x + h / 2, at.y + h / 2), left(c.x - r * .7f, c.y), right(c.x + r * .7f, c.y);
+    ImVec2 c(at.x + h / 2, at.y + h / 2);
     ImDrawList *d = ImGui::GetWindowDrawList();
     switch (icon) {
     case IconRandomCrate: draw_crate(d, c, r * .8f, 0xffffffff); break;
-    case IconEnemy:
-        draw_enemy_glyph(d, left, r * .48f, false, 0xff);
-        draw_enemy_glyph(d, right, r * .72f, true, 0xff);
-        break;
-    case IconStars:
-        fill_star(d, left, r * .9f, kEmblemColor);
-        fill_star(d, right, r * .9f, kScoreStarColor);
-        break;
+    case IconEnemy: draw_enemy_glyph(d, c, r * .65f, false, 0xff); break;
+    case IconEliteEnemy: draw_enemy_glyph(d, c, r, true, 0xff); break;
+    case IconEmblem: fill_star(d, c, r, kEmblemColor); break;
+    case IconScoreStar: fill_star(d, c, r, kScoreStarColor); break;
+    case IconTimeBonus: panel_glyph(d, c, r * 1.1f, kTimeBonusColor, "T"); break;
+    case IconComboBonus: panel_glyph(d, c, r * 1.1f, kComboBonusColor, "C"); break;
+    case IconPartner: draw_partner_arrow(d, c, ImVec2(c.x, c.y - 1), r, kPartnerColor); break;
     case IconPinkName: draw_shape(d, ShapeCircle, c, r, kNewTreasureColor); break;
-    case IconBonuses:
-        panel_glyph(d, ImVec2(c.x - r * .5f, c.y), r * 1.1f, kTimeBonusColor, "T");
-        panel_glyph(d, ImVec2(c.x + r * 1.2f, c.y), r * 1.1f, kComboBonusColor, "C");
-        break;
     case IconExamine: panel_glyph(d, c, r * 1.3f, areaColors[AreaExamine], "?"); break;
     case IconInteraction: panel_glyph(d, c, r * 1.3f, areaColors[AreaDevice], "!"); break;
-    case IconWorld:
-        fill_star(d, left, r * .9f, kEmblemColor);
-        draw_shape(d, ShapeCircle, right, r * .7f, categoryColors[CatTreasure]);
-        break;
     case IconEdgeArrow: draw_edge_arrow(d, ImVec2(c.x + r * .5f, c.y), ImVec2(c.x - r, c.y), r, 0xffffffff); break;
     case IconPlayerArrow: draw_edge_arrow(d, ImVec2(c.x, c.y - r * .3f), ImVec2(c.x, c.y + r), r, kPlayerArrowColor); break;
     }
@@ -685,49 +760,59 @@ static void panel_icon(PanelIcon icon) {
     ImGui::SameLine();
 }
 // Settings panel: what the map shows (Map tab) and how the mod runs (Settings tab: language, scale, developer tools).
+static void marker_combo(const char *label, MarkerDisplay &mode) {
+    const char *choices[] = {T("Off", "끔"), T("Minimap only", "미니맵만"),
+                             T("Minimap + game view", "미니맵 + 실제 위치")};
+    int selected = mode;
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 13);
+    if (ImGui::Combo(label, &selected, choices, IM_ARRAYSIZE(choices)))
+        mode = (MarkerDisplay)selected;
+}
 static void map_tab(Settings &s) {
-    ImGui::Checkbox(T("Show items on the minimap", "미니맵에 아이템 표시"), &s.enabled);
+    ImGui::Checkbox(T("Show markers", "표식 표시"), &s.enabled);
     ImGui::SeparatorText(T("Categories", "분류"));
     for (int c = 0; c < CategoryCount; c++) {
         shape_icon((Category)c);
-        char label[64];
-        snprintf(label, sizeof label, "%s##category%d", koreanText ? koCategoryNames[c] : categoryNames[c], c);
-        ImGui::Checkbox(label, &s.show[c]);
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s", koreanText ? koCategoryHints[c] : categoryHints[c]);
+        const char *label = c == CatTreasure ? T("Other treasures", "그 외 보물") : koreanText ? koCategoryNames[c] : categoryNames[c];
+        marker_combo(label, s.show[c]);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", koreanText ? koCategoryHints[c] : categoryHints[c]);
+        if (c == CatTreasure) {
+            shape_icon(CatTreasure);
+            marker_combo(T("Missing treasures", "없는 보물"), s.missingTreasure);
+        }
     }
     panel_icon(IconRandomCrate);
-    ImGui::Checkbox(T("Containers with a random item (white squares)", "내용이 무작위인 상자 (흰 사각형)"), &s.randomCrates);
+    marker_combo(T("Random-item containers", "내용이 무작위인 상자"), s.randomCrates);
     panel_icon(IconEnemy);
-    ImGui::Checkbox(T("Enemies (red X), elite enemies (red circled X)", "적 (빨간 X), 강적 (빨간 원 안의 X)"), &s.enemies);
-    panel_icon(IconStars);
-    ImGui::Checkbox(T("BSAA emblems (blue stars), score stars (gold stars)", "BSAA 엠블럼 (파란 별), 스코어 스타 (금색 별)"), &s.emblems);
+    marker_combo(T("Enemies (red X)", "적 (빨간 X)"), s.enemies);
+    panel_icon(IconEliteEnemy);
+    marker_combo(T("Elite enemies (red circled X)", "강적 (빨간 원 안의 X)"), s.eliteEnemies);
+    panel_icon(IconEmblem);
+    marker_combo(T("BSAA emblems", "BSAA 엠블럼"), s.emblems);
+    panel_icon(IconScoreStar);
+    marker_combo(T("Score stars", "스코어 스타"), s.scoreStars);
+    panel_icon(IconTimeBonus);
+    marker_combo(T("Time bonuses (green T)", "시간 보너스 (초록 T)"), s.timeBonus);
+    panel_icon(IconComboBonus);
+    marker_combo(T("Combo bonuses (yellow C)", "콤보 보너스 (노란 C)"), s.comboBonus);
+    panel_icon(IconPartner);
+    marker_combo(T("Additional AI partners (pink arrows)", "추가 AI 파트너 (분홍 화살표)"), s.partners);
     const char *highlights[] = {T("Off", "끔"), T("Never obtained", "한 번도 얻지 못한 종류"),
                                 T("Not held now (achievement)", "지금 갖고 있지 않은 종류 (도전 과제)")};
     int highlight = s.newTreasures;
     panel_icon(IconPinkName);
     if (ImGui::Combo(T("Treasure names in pink", "분홍색 보물 이름"), &highlight, highlights, 3))
         s.newTreasures = (TreasureHighlight)highlight;
-    panel_icon(IconBonuses);
-    ImGui::Checkbox(T("Mercenaries: time bonuses (green T), combo bonuses (yellow C)", "용병 모드: 시간 보너스 (초록 T), 콤보 보너스 (노란 C)"),
-                    &s.merceBonuses);
-    ImGui::TextWrapped("%s", T("A square in a category color is a container with a fixed item inside.",
-                               "분류 색 사각형은 안에 든 아이템이 정해진 상자입니다."));
     ImGui::SeparatorText(T("Interactions", "상호작용"));
     panel_icon(IconExamine);
-    ImGui::Checkbox(T("Examine spots (white ?)", "조사 지점 (흰 ?)"), &s.examine);
+    marker_combo(T("Examine spots (white ?)", "조사 지점 (흰 ?)"), s.examine);
     panel_icon(IconInteraction);
-    ImGui::Checkbox(T("Important interactions: puzzles, item slots, devices, co-op actions (orange !)",
-                      "중요 상호작용: 퍼즐, 아이템 자리, 장치, 협력 동작 (주황 !)"),
-                    &s.devices);
-    ImGui::SeparatorText(T("In the game view", "게임 화면 속"));
-    const char *worldModes[] = {T("Off", "끔"), T("All emblems and 50 treasures", "모든 엠블럼과 보물 50종"),
-                                T("Missing treasure kinds only", "아직 못 얻은 보물 종류만")};
-    int world = s.worldMarkers;
-    panel_icon(IconWorld);
-    if (ImGui::Combo(T("Markers where things are", "실제 위치 표식"), &world, worldModes, 3))
-        s.worldMarkers = (WorldMarkerMode)world;
-    ImGui::SliderFloat(T("Range", "거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
+    marker_combo(T("Puzzles and devices (orange !)", "퍼즐과 장치 (주황 !)"), s.devices);
+    panel_icon(IconInteraction);
+    marker_combo(T("Co-op actions (orange !)", "협력 동작 (주황 !)"), s.coop);
+    ImGui::SliderFloat(T("Game-view marker range", "실제 위치 표식 거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m",
+                       ImGuiSliderFlags_AlwaysClamp);
     ImGui::SeparatorText(T("Display", "표시"));
     ImGui::Checkbox(T("Item names", "아이템 이름"), &s.names);
     ImGui::Checkbox(T("Names of faded markers on another floor", "다른 층의 흐린 표식 이름"), &s.otherFloorNames);
@@ -775,6 +860,7 @@ static void panel_ui() {
     const Settings before = current();
     Settings s = before;
     bool open = true;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImGui::GetMainViewport()->WorkSize);
     if (ImGui::Begin(T("RE5 Intel Map###map-panel", "RE5 정보 지도###map-panel"), &open, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (ImGui::BeginTabBar("##tabs")) {
             if (ImGui::BeginTabItem(T("Map", "지도"))) {
@@ -799,7 +885,7 @@ static void panel_ui() {
             save_settings();
             unsaved = false;
         }
-        ImGui::Text(T("%s: panel | Esc: close", "%s: 패널 | Esc: 닫기"), panel_key_name());
+        ImGui::Text(T("%s: open / close panel", "%s: 패널 열기·닫기"), panel_key_name());
     }
     ImGui::End();
     if (!open)

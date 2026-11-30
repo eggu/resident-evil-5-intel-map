@@ -12,9 +12,10 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "map.h"
+#include "hook_chain.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
-const char *const kVersion = "RE5 Intel Map 1.0.2";
+const char *const kVersion = "RE5 Intel Map 1.1.0";
 static const uintptr_t kRenderer = 0x12345d4;
 static const unsigned kRendererDevice = 0x34;
 
@@ -98,6 +99,10 @@ static unsigned parse_key(const char *name) {
     }
     return 0;
 }
+static MarkerDisplay ini_marker(const char *section, const char *key, MarkerDisplay fallback) {
+    unsigned mode = GetPrivateProfileIntA(section, key, fallback, iniPath);
+    return mode <= MarkerBoth ? (MarkerDisplay)mode : fallback;
+}
 static void load_settings() {
     Settings s, d;
     s.enabled = ini_bool("Map", "Enabled", d.enabled);
@@ -108,8 +113,6 @@ static void load_settings() {
     s.noiseCover = ini_float("Map", "NoiseCover", d.noiseCover * 100, 0, 100) / 100;
     s.noiseZoom = ini_float("Map", "NoiseZoom", d.noiseZoom, 1, kMaxNoiseZoom);
     s.noiseRotate = ini_bool("Map", "NoiseRotate", d.noiseRotate);
-    unsigned world = GetPrivateProfileIntA("Map", "WorldMarkers", d.worldMarkers, iniPath);
-    s.worldMarkers = world <= WorldMissing ? (WorldMarkerMode)world : d.worldMarkers;
     s.worldRange = ini_float("Map", "WorldRange", d.worldRange, kMinWorldRange, kMaxWorldRange);
     s.markerSize = ini_float("Map", "MarkerSize", d.markerSize, kMinMarker, kMaxMarker);
     s.nameSize = ini_float("Map", "NameSize", d.nameSize, kMinName, kMaxName);
@@ -118,19 +121,29 @@ static void load_settings() {
     GetPrivateProfileStringA("Map", "Language", "en", language, sizeof language, iniPath);
     s.language = !_stricmp(language, "en") ? LanguageEnglish : !_stricmp(language, "ko") ? LanguageKorean : LanguageAuto;
     for (int c = 0; c < CategoryCount; c++)
-        s.show[c] = ini_bool("Categories", categoryNames[c], d.show[c]);
-    s.randomCrates = ini_bool("Categories", "RandomContainer", d.randomCrates);
-    s.emblems = ini_bool("Categories", "Emblem", d.emblems);
-    s.enemies = ini_bool("Categories", "Enemy", d.enemies);
+        s.show[c] = ini_marker("Categories", categoryNames[c], d.show[c]);
+    s.randomCrates = ini_marker("Categories", "RandomContainer", d.randomCrates);
+    s.emblems = ini_marker("Categories", "Emblem", d.emblems);
+    s.enemies = ini_marker("Categories", "Enemy", d.enemies);
     unsigned highlight = GetPrivateProfileIntA("Categories", "NewTreasures", d.newTreasures, iniPath);
     s.newTreasures = highlight <= TreasuresNotHeld ? (TreasureHighlight)highlight : d.newTreasures;
-    s.merceBonuses = ini_bool("Categories", "MercenariesBonus", d.merceBonuses);
+    // Older INIs had a shared on/off switch for both collectible stars.
+    if (s.emblems == MarkerMap && GetPrivateProfileIntA("Categories", "ScoreStar", -1, iniPath) == (unsigned)-1)
+        s.emblems = d.emblems;
+    s.scoreStars = ini_marker("Categories", "ScoreStar", s.emblems == MarkerOff ? MarkerOff : d.scoreStars);
+    s.missingTreasure = ini_marker("Categories", "MissingTreasure", s.show[CatTreasure] == MarkerOff ? MarkerOff : d.missingTreasure);
+    s.eliteEnemies = ini_marker("Categories", "EliteEnemy", s.enemies);
+    MarkerDisplay legacyBonus = ini_marker("Categories", "MercenariesBonus", MarkerMap);
+    s.timeBonus = ini_marker("Categories", "TimeBonus", legacyBonus);
+    s.comboBonus = ini_marker("Categories", "ComboBonus", legacyBonus);
+    s.partners = ini_marker("Categories", "ExtraPartner", d.partners);
     s.chapterStats = ini_bool("Map", "ChapterStats", d.chapterStats);
     s.checkpoints = ini_bool("Areas", "Checkpoint", d.checkpoints);
     s.doors = ini_bool("Areas", "Door", d.doors);
     s.events = ini_bool("Areas", "Event", d.events);
-    s.examine = ini_bool("Areas", "Examine", d.examine);
-    s.devices = ini_bool("Areas", "Device", d.devices);
+    s.examine = ini_marker("Areas", "Examine", d.examine);
+    s.devices = ini_marker("Areas", "Device", d.devices);
+    s.coop = ini_marker("Areas", "Coop", s.devices);
     s.developer = ini_bool("Debug", "DeveloperMode", d.developer);
     s.diagnosticLog = ini_bool("Debug", "DiagnosticLog", d.diagnosticLog);
     set_settings(s);
@@ -154,19 +167,20 @@ void save_settings() {
     fprintf(f, "; During the GPS UNAVAILABLE noise: cover in percent (0 none, 100 hides it), minimap zoom 1-%g, turn with you\n"
                "NoiseCover=%g\nNoiseZoom=%g\nNoiseRotate=%d\n",
             kMaxNoiseZoom, s.noiseCover * 100, s.noiseZoom, s.noiseRotate);
-    fprintf(f, "; Emblems and the 50 museum treasures where they are: 0 off, 1 all, 2 treasure kinds still missing\n"
-               "WorldMarkers=%d\n; meters, %g-%g\nWorldRange=%g\n", s.worldMarkers, kMinWorldRange, kMaxWorldRange, s.worldRange);
+    fprintf(f, "; meters, %g-%g\nWorldRange=%g\n", kMinWorldRange, kMaxWorldRange, s.worldRange);
     fprintf(f, "; Marker size %g-%g, name size %g-%g (pixels at 1080p; larger screens scale them like the HUD)\nMarkerSize=%g\nNameSize=%g\n",
             kMinMarker, kMaxMarker, kMinName, kMaxName,
             s.markerSize, s.nameSize);
     fprintf(f, "; 0 = fit the 1280x720 HUD layout to the screen; otherwise a fixed multiplier\nGuiScale=%g\n", s.guiScale);
     static const char *const languages[] = {"auto", "en", "ko"};
     fprintf(f, "; en (default), ko, or auto (Korean when Windows is Korean)\nLanguage=%s\n", languages[s.language]);
-    fprintf(f, "[Categories]\n");
+    fprintf(f, "[Categories]\n; 0 off, 1 minimap only, 2 minimap and in-world\n");
     for (int c = 0; c < CategoryCount; c++)
         fprintf(f, "%s=%d\n", categoryNames[c], s.show[c]);
-    fprintf(f, "RandomContainer=%d\nEmblem=%d\nEnemy=%d\n; 0 off, 1 never obtained, 2 not held now\nNewTreasures=%d\nMercenariesBonus=%d\n[Areas]\nCheckpoint=%d\nDoor=%d\nEvent=%d\nExamine=%d\nDevice=%d\n",
-            s.randomCrates, s.emblems, s.enemies, s.newTreasures, s.merceBonuses, s.checkpoints, s.doors, s.events, s.examine, s.devices);
+    fprintf(f, "RandomContainer=%d\nEmblem=%d\nScoreStar=%d\nMissingTreasure=%d\nEnemy=%d\nEliteEnemy=%d\nTimeBonus=%d\nComboBonus=%d\nExtraPartner=%d\n",
+            s.randomCrates, s.emblems, s.scoreStars, s.missingTreasure, s.enemies, s.eliteEnemies, s.timeBonus, s.comboBonus, s.partners);
+    fprintf(f, "; 0 off, 1 never obtained, 2 not held now\nNewTreasures=%d\n[Areas]\nCheckpoint=%d\nDoor=%d\nEvent=%d\nExamine=%d\nDevice=%d\nCoop=%d\n",
+            s.newTreasures, s.checkpoints, s.doors, s.events, s.examine, s.devices, s.coop);
     fprintf(f, "[Keys]\nPanelKey=%s\n[Debug]\nDeveloperMode=%d\nDiagnosticLog=%d\n", panelKeyName, s.developer, s.diagnosticLog);
     bool okay = !ferror(f);
     if (fclose(f))
@@ -181,16 +195,36 @@ typedef HRESULT(WINAPI *StateFn)(IDirectInputDevice8A *, DWORD, LPVOID);
 typedef HRESULT(WINAPI *DataFn)(IDirectInputDevice8A *, DWORD, LPDIDEVICEOBJECTDATA, LPDWORD, DWORD);
 static StateFn originalState[2];
 static DataFn originalData[2];
+// The mouse goes on to the game while it is off the panel, and so does the keyboard unless a text field of the panel is
+// being typed in (copy, paste, a colour code). Set after each panel frame.
+static volatile LONG mouseOnPanel = 1, typing = 0;
+static bool mouse_device(IDirectInputDevice8A *d) { // keyboard and mouse may share these hooks: asked once per device
+    static IDirectInputDevice8A *known[8];
+    static bool mouse[8];
+    for (int i = 0; i < 8; i++)
+        if (known[i] == d)
+            return mouse[i];
+    DIDEVCAPS caps = {};
+    caps.dwSize = sizeof caps;
+    bool is = SUCCEEDED(d->GetCapabilities(&caps)) && GET_DIDEVICE_TYPE(caps.dwDevType) == DI8DEVTYPE_MOUSE;
+    for (int i = 0; i < 8; i++)
+        if (!known[i]) {
+            known[i] = d, mouse[i] = is;
+            break;
+        }
+    return is;
+}
+static bool held_back(IDirectInputDevice8A *d) { return capturing() && (mouseOnPanel || (typing && !mouse_device(d))); }
 template <int I> static HRESULT WINAPI input_state(IDirectInputDevice8A *d, DWORD size, LPVOID data) {
     HRESULT hr = originalState[I](d, size, data);
-    if (SUCCEEDED(hr) && capturing() && data)
+    if (SUCCEEDED(hr) && held_back(d) && data)
         memset(data, 0, size);
     return hr;
 }
 template <int I>
 static HRESULT WINAPI input_data(IDirectInputDevice8A *d, DWORD size, LPDIDEVICEOBJECTDATA data, LPDWORD count, DWORD flags) {
     HRESULT hr = originalData[I](d, size, data, count, flags);
-    if (SUCCEEDED(hr) && capturing() && count)
+    if (SUCCEEDED(hr) && held_back(d) && count)
         *count = 0;
     return hr;
 }
@@ -228,17 +262,12 @@ static bool install_input() {
 static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     if (inputReady && guiReady && (msg == WM_KEYUP || msg == WM_KEYDOWN) && wp == panelKey)
         return 0;
-    if (msg == WM_KILLFOCUS)
-        close_panel();
     if (capturing()) {
         EnterCriticalSection(&guiLock);
         ImGui_ImplWin32_WndProcHandler(window, msg, wp, lp);
         LeaveCriticalSection(&guiLock);
-        if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {
-            close_panel();
-            return 0;
-        }
-        if ((msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || msg == WM_INPUT || msg == WM_CHAR)
+        bool mouse = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST, keys = msg >= WM_KEYFIRST && msg <= WM_KEYLAST;
+        if (((keys || msg == WM_INPUT) && (mouseOnPanel || typing)) || (mouse && mouseOnPanel))
             return 0;
     }
     return CallWindowProc(oldWndProc, window, msg, wp, lp);
@@ -374,6 +403,8 @@ static HRESULT WINAPI present(IDirect3DDevice9 *device, const RECT *src, const R
             poll_keys();
         ImGui::GetIO().MouseDrawCursor = capturing();
         if (!(photo_hud_state() & 8u)) draw_frame(device);
+        InterlockedExchange(&mouseOnPanel, !capturing() || ImGui::GetIO().WantCaptureMouse); // closed: held back from the first frame it opens
+        InterlockedExchange(&typing, capturing() && ImGui::GetIO().WantTextInput);
     }
     LeaveCriticalSection(&guiLock);
     return originalPresent(device, src, dst, window, dirty);
@@ -406,20 +437,39 @@ static IDirect3DDevice9 *game_device() {
     return device && readable(device, 4) && readable(*(void **)device, 119 * 4) ? device : nullptr;
 }
 static void install_gui() {
+    bool resetChained = false, presentChained = false;
+    void **target = nullptr;
+    void *seenReset = nullptr, *seenPresent = nullptr;
+    unsigned conflicts = 0;
     for (unsigned i = 0; i < 2400; i++, Sleep(50)) {
         IDirect3DDevice9 *device = game_device();
         if (!device)
             continue;
         void **v = *(void ***)device;
-        originalPresent = (PresentFn)v[17];
-        originalReset = (ResetFn)v[16];
-        if (replace_slot(&v[16], (void *)originalReset, (void *)reset) && replace_slot(&v[17], (void *)originalPresent, (void *)present))
+        if (resetChained && v != target) {
+            log_line("D3D9 device table changed while chaining; overlay unavailable");
+            return; // the old Reset chain may still call us: its predecessor must stay valid
+        }
+        target = v;
+        // Let the other overlays finish their startup writes before joining their chain.
+        if (!resetChained && (seenReset != v[16] || seenPresent != v[17])) {
+            seenReset = v[16], seenPresent = v[17];
+            continue;
+        }
+        bool resetOkay = chain_once((ResetFn)v[16], reset, originalReset, resetChained,
+            [&](ResetFn expected, ResetFn hook) { return replace_slot(&v[16], (void *)expected, (void *)hook); });
+        bool presentOkay = resetOkay && chain_once((PresentFn)v[17], present, originalPresent, presentChained,
+            [&](PresentFn expected, PresentFn hook) { return replace_slot(&v[17], (void *)expected, (void *)hook); });
+        if (presentOkay)
             return log_line("D3D9 Present/Reset chained");
-        if (v[16] == (void *)reset)
-            replace_slot(&v[16], (void *)reset, (void *)originalReset);
-        return log_line("D3D9 chain conflict; overlay disabled");
+        if (++conflicts == 1 || conflicts % 100 == 0) {
+            char line[200];
+            snprintf(line, sizeof line, "D3D9 chain retry %u: Reset %s, Present pending (slots %p/%p, error %lu)",
+                     conflicts, resetChained ? "chained" : "pending", v[16], v[17], GetLastError());
+            log_line(line);
+        }
     }
-    log_line("D3D9 device unavailable; overlay disabled");
+    log_line("D3D9 device/chain unavailable after retries; overlay disabled");
 }
 
 // re5dx9.exe is wrapped in Enigma Protector: it decrypts the game while it starts and checks the image, and a patch in

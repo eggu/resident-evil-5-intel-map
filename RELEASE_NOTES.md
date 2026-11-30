@@ -1,3 +1,14 @@
+# RE5 Intel Map 1.1.0
+
+- Choose each marker category’s display mode in **F7 → Map**: off, minimap only, or minimap and game view.
+- BSAA emblems, score stars and missing collection treasures appear in both views by default. Missing treasures have their own setting.
+- Elite enemies use a circled red X. Ordinary and elite enemies have separate display settings.
+- The second and third AI partners added by Battle Buddy appear as pink arrows in The Mercenaries and The Mercenaries Reunion.
+- Fixed an intermittent startup conflict that could leave the Intel Map overlay unavailable when several mods were installed.
+- F7 opens and closes the panel. When the mouse is outside it, game controls remain available.
+
+To update, replace `RE5.AnnotatedMap.asi` in the game folder and keep your existing INI. The display range is now configured per category in the Map tab.
+
 # RE5 Intel Map 1.0.2
 
 - Fixed large framerate drops on some Windows PCs.

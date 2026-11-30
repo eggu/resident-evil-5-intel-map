@@ -129,7 +129,7 @@ static const unsigned kMapUnavailable = 0x19b8;
 static const unsigned kMapShown = 0x18, kMapNoise = 0x1c;
 static const unsigned kMapViewport = 0x30, kMapLayout = 0x24, kMapFloor = 0x19a0, kMapZoom = 0x6e0, kMapRotation = 0x604, kMapFloors = 0x6e8;
 // Local player: game state +0x20 player number, pawn +0x2d9c its number.
-static const unsigned kPlayerNumber = 0x20, kPawnNumber = 0x2d9c;
+static const unsigned kPlayerNumber = 0x20, kPawnNumber = 0x2d9c, kController = 0x2da8;
 // sScenario [0x11e8660]: per task type t the loaded node is [+0xd4 + t*4] (0x7f08d8); node +8 count, +0x14 tasks.
 // Task: +4 Param, +8 hit object (+0x14 Shape), +0xc Arg. Param: +4 type, +8 boot, +0x14 scenario number,
 // +0x38 status. CHP/AreaJump Arg +0x38 scenario number. Box shape: corners +0x20/+0x30/+0x40/+0x50 (x, y, z).
@@ -570,6 +570,7 @@ static bool task_area(BYTE *map, const Snapshot &s, BYTE *task, Area &a, float &
         height += wy / 4;
         centerX += wx / 4, centerZ += wz / 4;
     }
+    a.wx = centerX, a.wy = height, a.wz = centerZ;
     a.otherFloor = other_floor_at(map, s, height);
     return true;
 }
@@ -602,7 +603,8 @@ static void capture_areas(BYTE *map, Snapshot &s, const Settings &settings, cons
         return;
     struct Want { TaskType type; AreaKind kind; bool on, button; };
     const Want wants[] = {{TaskCheckpoint, AreaCheckpoint, settings.checkpoints, false}, {TaskDoor, AreaDoor, settings.doors, false},
-                          {TaskMessage, AreaExamine, settings.examine, true}, {TaskScript, AreaDevice, settings.devices, true},
+                          {TaskMessage, AreaExamine, settings.examine || settings.devices, true},
+                          {TaskScript, AreaDevice, settings.devices != MarkerOff, true},
                           {TaskEvent, AreaEvent, settings.events, false}}; // events last: they are the many
     int nextCheckpoint = INT_MAX; // the next checkpoint is the lowest scenario number above the current one
     for (const Want &want : wants) {
@@ -863,7 +865,7 @@ static void read_chapter_stats(Snapshot &s) {
                           seconds, s.rankGrades);
     s.rankValid = true;
 }
-static void read_mercenaries(Snapshot &s) {
+static void read_mercenaries(BYTE *map, Snapshot &s, MarkerDisplay partners) {
     BYTE *holder = readable((void *)kModeHolder, 4) ? *(BYTE **)kModeHolder : nullptr;
     BYTE *info = readable(holder, kModeInfo + 4) ? get<BYTE *>(holder, kModeInfo) : nullptr;
     if (!readable(info, kMerceVariant + 1))
@@ -871,6 +873,24 @@ static void read_mercenaries(Snapshot &s) {
     int mode = get<int>(info, kGameMode);
     if (mode != 2 && mode != 5)
         return;
+    // Battle Buddy spawns the extra AI into the game's player slots 2 and 3.
+    static const uintptr_t kPlayerSlots = 0x11b27dc;
+    BYTE *list = partners && readable((void *)kPlayerSlots, 4) ? *(BYTE **)kPlayerSlots : nullptr;
+    if (readable(list, 0x34))
+        for (int slot = 2; slot <= 3; slot++) {
+            BYTE *pawn = get<BYTE *>(list, 0x24 + 4 * slot);
+            if (!readable(pawn, kRotation + 16) || !readable(pawn + kPawnNumber, kController + 4 - kPawnNumber) ||
+                get<BYTE>(pawn, kPawnNumber) != slot || get<int>(pawn, kController) != 1 ||
+                !derives_from(object_dti(pawn), kPlayerDti))
+                continue;
+            auto &at = s.extraPartners[s.extraPartnerCount];
+            world_position(pawn, at.world);
+            project_xz(map, s, at.world[0], at.world[2], at.x, at.y);
+            if (!std::isfinite(at.x) || !std::isfinite(at.y))
+                continue;
+            project_ahead(map, s, pawn, at.aheadX, at.aheadY);
+            s.extraPartnerCount++;
+        }
     bool alone = get<int>(info, kMerceDuo) == 0;
     int table = mode == 2 && alone && get<BYTE>(info, kMerceVariant) ? 2 : alone ? 0 : 1; // as 0x722780
     const int *scores = (const int *)(kMerceRankTables + table * kMerceRanks * 4);
@@ -1042,7 +1062,7 @@ static void add_held_items(BYTE *map, Snapshot &s, const Box *holders, int holde
 // markers vanished with the controller). Game state +0x20 alone matched Chris, the AI partner, while playing Sheva;
 // it stays the fallback.
 static const uintptr_t kInputSystem = 0x1249c40;
-static const unsigned kLocalPawnNumber = 0x614, kController = 0x2da8;
+static const unsigned kLocalPawnNumber = 0x614;
 static BYTE *local_player(BYTE *units) {
     BYTE *state = game_state(), *input = readable((void *)kInputSystem, 4) ? *(BYTE **)kInputSystem : nullptr;
     int number = readable(state, kPlayerNumber + 4) ? get<int>(state, kPlayerNumber) : -1;
@@ -1101,7 +1121,8 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
     BYTE *units = readable((void *)kUnitSystem, 4) ? *(BYTE **)kUnitSystem : nullptr;
     if (!readable(units, kLineHead + kMoveLines * kLineStride))
         return void(InterlockedExchange(&problem, CaptureNoUnits));
-    BYTE *player = settings.developer || noise || settings.worldMarkers ? local_player(units) : nullptr;
+    const bool worldMarkers = settings.show_world();
+    BYTE *player = settings.developer || noise || worldMarkers ? local_player(units) : nullptr;
     int stage = player_field(kStageNumber);
     s.stage = stage;
     if (noise) { // the map center is not updated during the noise: put the player at the center
@@ -1140,8 +1161,9 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
                 continue;
             }
             if (derives_from(dti, kEnemyDti)) {
-                if (settings.enemies && enemy_alive(unit, dti))
-                    add_marker(map, s, unit, -1, enemy_marker_kind((uintptr_t)dti));
+                MarkerKind kind = enemy_marker_kind((uintptr_t)dti);
+                if ((kind == KindEliteEnemy ? settings.eliteEnemies : settings.enemies) && enemy_alive(unit, dti))
+                    add_marker(map, s, unit, -1, kind);
                 continue;
             }
             if (coin_class() && derives_from(dti, kCoinDti)) {
@@ -1168,7 +1190,7 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
                 continue;
             }
             if (hourglass_class(dti)) {
-                if (settings.merceBonuses)
+                if (settings.timeBonus)
                     add_marker(map, s, unit, -1, KindTimeBonus);
                 continue;
             }
@@ -1193,7 +1215,7 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
                 continue;
             }
             if (coop_spot(dti)) {
-                if (settings.devices)
+                if (settings.coop)
                     if (add_marker(map, s, unit, -1, KindCoop))
                         s.markers[s.markerCount - 1].source = dti_name(dti), s.markers[s.markerCount - 1].action = (uint32_t)current_action(unit);
                 continue;
@@ -1257,10 +1279,10 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
     capture_areas(map, s, settings, spots);
     count_emblems(s);
     read_treasures(s);
-    if (settings.worldMarkers)
+    if (worldMarkers)
         read_view(s);
     read_chapter_stats(s);
-    read_mercenaries(s);
+    read_mercenaries(map, s, settings.partners);
     if (settings.diagnosticLog)
         record_diagnostics();
     AcquireSRWLockExclusive(&snapshotLock);

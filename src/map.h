@@ -13,27 +13,33 @@ extern const char *const kVersion;
 // ---- Settings (main.cpp) ----
 // Auto: Korean when Windows' UI language is Korean, else English. Korean also needs a Hangul font (korean_font()).
 enum Language : uint8_t { LanguageAuto, LanguageEnglish, LanguageKorean };
-// Markers drawn where the thing is in the 3D view: BSAA emblems, score stars and the 50 museum treasures.
-enum WorldMarkerMode { WorldOff, WorldAll, WorldMissing };
+enum MarkerDisplay : uint8_t { MarkerOff, MarkerMap, MarkerBoth };
 enum TreasureHighlight { TreasuresOff, TreasuresNeverObtained, TreasuresNotHeld };
 struct Settings {
-    bool enabled = true, names = true, offMap = true, randomCrates = true, developer = false;
+    bool enabled = true, names = true, offMap = true, developer = false;
     bool diagnosticLog = false; // log record changes and vanished items (finding where the game keeps treasure records)
     bool checkpoints = false, doors = false, events = false; // scenario area quads (developer settings)
-    bool examine = true, devices = true;                     // examine spots (?) and important interactions (!)
-    bool emblems = true;   // BSAA emblems
-    bool enemies = false;   // living enemies, including elite markers
-    WorldMarkerMode worldMarkers = WorldAll; // in the 3D view; WorldMissing: treasure kinds still missing (newTreasures rule)
+    MarkerDisplay randomCrates = MarkerMap, emblems = MarkerBoth, scoreStars = MarkerBoth, missingTreasure = MarkerBoth;
+    MarkerDisplay enemies = MarkerMap, eliteEnemies = MarkerMap, partners = MarkerMap;
+    MarkerDisplay timeBonus = MarkerMap, comboBonus = MarkerMap, examine = MarkerMap, devices = MarkerMap, coop = MarkerMap;
     float worldRange = 30;                   // meters
     TreasureHighlight newTreasures = TreasuresNotHeld; // treasure names in pink: kinds never obtained, or not held now
-    bool merceBonuses = true; // The Mercenaries: time bonuses (hourglasses) and combo bonuses
     bool chapterStats = true; // time, accuracy, kills and deaths of the chapter under the minimap
     bool otherFloorNames = true; // names of the faded markers on another floor (off: only this floor's names)
     bool gpsNoise = true; // keep markers while the minimap shows GPS UNAVAILABLE
     bool noiseRotate = true; // during the noise, turn the minimap so your facing points up
     float noiseZoom = 2.5f;  // minimap markers spread this much more around you during the noise
     float noiseCover = .85f; // opacity of the dark cover over the GPS UNAVAILABLE noise (0 none, 1 hides it)
-    bool show[CategoryCount] = {true, true, true, true, true, true, true, true};
+    MarkerDisplay show[CategoryCount] = {MarkerMap, MarkerMap, MarkerMap, MarkerMap, MarkerMap, MarkerMap, MarkerMap, MarkerMap};
+    bool show_world() const {
+        for (auto mode : show)
+            if (mode == MarkerBoth)
+                return true;
+        return randomCrates == MarkerBoth || emblems == MarkerBoth || scoreStars == MarkerBoth || enemies == MarkerBoth ||
+               eliteEnemies == MarkerBoth || partners == MarkerBoth || missingTreasure == MarkerBoth ||
+               timeBonus == MarkerBoth || comboBonus == MarkerBoth ||
+               examine == MarkerBoth || devices == MarkerBoth || coop == MarkerBoth;
+    }
     Language language = LanguageEnglish; // item names, the settings panel and the texts under the minimap
     float markerSize = 4, nameSize = 14, guiScale = 0; // guiScale 0 = the 1280x720 HUD layout at 16:9, centered like the game
 };
@@ -68,7 +74,7 @@ struct NearObject { const char *name; float distance, x, y; }; // developer list
 // Scenario areas (sScenario tasks): the next checkpoint, area doors and event triggers as floor quads; examine spots and
 // devices (action-button message and script tasks) as icons.
 enum AreaKind : uint8_t { AreaCheckpoint, AreaDoor, AreaEvent, AreaExamine, AreaDevice }; // the last two are drawn as icons
-struct Area { float x[4], y[4]; AreaKind kind; bool otherFloor, besideBreakable, hitOn; int sceNo, argSceNo, boot, status, taskStatus; };
+struct Area { float x[4], y[4], wx, wy, wz; AreaKind kind; bool otherFloor, besideBreakable, hitOn; int sceNo, argSceNo, boot, status, taskStatus; };
 static const int kMaxMarkers = 384, kMaxObjects = 8, kMaxIds = 64, kMaxAreas = 160;
 struct Snapshot {
     uint32_t captureSequence;
@@ -97,12 +103,34 @@ struct Snapshot {
     int localPlayer, ownStats; // ownStats: the stats entry of the character played
     // The Mercenaries: score so far, its rank (0 = SS ... 5 = D) and the score the next rank needs (-1 at SS).
     struct Mercenaries { bool valid; int score, rank, next; } merce;
+    struct PartnerPosition { float x, y, aheadX, aheadY, world[3]; } extraPartners[2];
+    int extraPartnerCount;
     Marker markers[kMaxMarkers];
     Area areas[kMaxAreas];
     NearObject objects[kMaxObjects];
     int ids[kMaxIds], idCounts[kMaxIds];
     BYTE *map;
 };
+inline bool treasure_is_missing(const Snapshot &s, const Settings &settings, int id) {
+    const uint32_t *have = settings.newTreasures == TreasuresNotHeld ? s.treasuresHeld : s.treasuresObtained;
+    return s.treasuresValid && treasure_missing(have, id);
+}
+inline MarkerDisplay marker_display(const Settings &s, const Snapshot &snapshot, const Marker &m) {
+    switch (m.kind) {
+    case KindRandomCrate: return s.randomCrates;
+    case KindEmblem: return s.emblems;
+    case KindScoreStar: return s.scoreStars;
+    case KindPuzzle: return s.devices;
+    case KindCoop: return s.coop;
+    case KindTimeBonus: return s.timeBonus;
+    case KindEnemy: return s.enemies;
+    case KindEliteEnemy: return s.eliteEnemies;
+    case KindItem: if (m.id == kComboBonus) return s.comboBonus; break;
+    case KindCrate: break;
+    }
+    return treasure_is_missing(snapshot, s, m.id) ? s.missingTreasure : s.show[item_category(m.id)];
+}
+
 void read_snapshot(Snapshot &out);
 enum CaptureProblem { CaptureNotCalled, CaptureOk, CaptureNoViewport, CaptureNoUnits, CaptureNoPlayer };
 int capture_problem();

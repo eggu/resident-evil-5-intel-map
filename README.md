@@ -8,7 +8,7 @@ English | [한국어](README.ko.md)
 
 - Items on the ground, and containers with their contents, are marked by category color and shape with the item name.
 - Examine spots get a white `?`, and puzzles, devices and co-op actions an orange `!`.
-- BSAA emblems and score stars on the minimap, and enemies (off by default); emblems and achievement treasures also where they are on screen.
+- Emblems, score stars and missing collection treasures appear on the minimap and in the game view by default. Other marker categories default to the minimap.
 - This chapter's time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank).
 - Markers stay while the minimap shows "GPS UNAVAILABLE": the noise is covered, and the minimap zooms in and turns with you.
 - Works in the main story, Lost in Nightmares, Desperate Escape and The Mercenaries.
@@ -28,6 +28,7 @@ English | [한국어](README.ko.md)
 | ▮ pink | File | documents |
 | ✕ red | Enemy | ordinary enemies |
 | ⊗ red | Elite enemy | e.g. Executioner, Chainsaw, Gatling Gun and Giant Majini, Guardian of Insanity, Reaper |
+| ➤ pink | Additional AI partner | Second and third Battle Buddy partners in The Mercenaries and The Mercenaries Reunion |
 | □ colored square | Container (fixed item) | color and name of the item inside |
 | □ white square | Container (random item) | decided when it breaks |
 | ★ blue | BSAA emblem | emblems you shoot to collect; found counts appear under the minimap |
@@ -60,11 +61,12 @@ Exit the game and delete `RE5.AnnotatedMap.asi`, `RE5.AnnotatedMap.ini` and `RE5
 
 ## Usage
 
-- **F7** opens and closes the settings panel; Esc also closes it. While it is open, keyboard and mouse input go to the panel only.
+- **F7** opens and closes the settings panel. While it is open, the keyboard and mouse go to the panel only while the mouse is over it, or while you type in one of its text fields; otherwise they go to the game.
 
 ## Settings (`RE5.AnnotatedMap.ini`)
 
 Edit the INI only while the game is closed.
+In the Map tab, marker categories use `0` for off, `1` for minimap only, and `2` for both the minimap and the game view. Game-view markers can be seen through walls.
 
 | Key | Default | Description |
 |---|---|---|
@@ -76,20 +78,17 @@ Edit the INI only while the game is closed.
 | `NoiseCover` | `85` | How much the "GPS UNAVAILABLE" noise is covered, in percent (`100` hides it) |
 | `NoiseZoom` | `2.5` | Minimap zoom while "GPS UNAVAILABLE" is shown (1–4) |
 | `NoiseRotate` | `1` | Turn the minimap with you while "GPS UNAVAILABLE" is shown (facing up) |
-| `WorldMarkers` | `1` | Emblems and achievement treasures on screen, through walls: `0` off, `1` all, `2` treasure kinds still missing |
 | `WorldRange` | `30` | Range of the on-screen markers (meters, 5–200) |
 | `ChapterStats` | `1` | Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: score and rank) |
 | `MarkerSize` | `4` | Marker size (pixels at 1080p, 2–20) |
 | `NameSize` | `14` | Name size (pixels at 1080p, 8–36) |
 | `Language` | `en` | `en`, `ko`, or `auto` (Windows language). Korean needs a Hangul font in Windows |
 | `GuiScale` | `0` | `0` fits the screen. Change it only if markers do not line up with the minimap |
-| `[Categories]` entries | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other` |
-| `RandomContainer` | `1` | Containers with a random item (white squares) |
-| `Emblem` | `1` | BSAA emblems, score stars |
-| `Enemy` | `0` | Enemies |
-| `NewTreasures` | `2` | Treasure names in pink: `1` kinds never obtained, `2` kinds not held now (sold ones included, as the achievement counts) |
-| `MercenariesBonus` | `1` | Time bonuses (`T`) and combo bonuses (`C`) |
-| `[Areas]` `Examine` · `Device` | `1` | Examine spots (`?`), important interactions (`!`) |
+| Item categories | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other`. A container with fixed contents follows its item category |
+| Other marker categories | `1` | `RandomContainer`, `Enemy`, `EliteEnemy`, `TimeBonus`, `ComboBonus`, `ExtraPartner` |
+| Collection markers | `2` | `Emblem`, `ScoreStar`, `MissingTreasure`. Missing treasures follow the collection rule selected under `NewTreasures` (never obtained when highlighting is off) |
+| `[Areas]` marker categories | `1` | `Examine`, `Device`, `Coop` |
+| `NewTreasures` | `2` | Treasure names in pink. `0` off, `1` kinds never obtained, `2` kinds not held now |
 | `PanelKey` | `F7` | Settings panel key (`F1`–`F24`, a letter or a digit). Restart after changing |
 
 ## Known limitations
