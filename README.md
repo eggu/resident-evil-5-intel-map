@@ -26,7 +26,8 @@ English | [한국어](README.ko.md)
 | `T` green | Time bonus | The Mercenaries: hourglass that adds time when broken |
 | `C` yellow | Combo bonus | The Mercenaries: extends combo time |
 | ▮ pink | File | documents |
-| ✕ red | Enemy | living enemies |
+| ✕ red | Enemy | ordinary enemies |
+| ⊗ red | Elite enemy | e.g. Executioner, Chainsaw, Gatling Gun and Giant Majini, Guardian of Insanity, Reaper |
 | □ colored square | Container (fixed item) | color and name of the item inside |
 | □ white square | Container (random item) | decided when it breaks |
 | ★ blue | BSAA emblem | emblems you shoot to collect; found counts appear under the minimap |

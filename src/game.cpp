@@ -456,6 +456,24 @@ static void project(BYTE *map, const Snapshot &s, const BYTE *unit, float &x, fl
     world_position(unit, w);
     project_xz(map, s, w[0], w[2], x, y);
 }
+static constexpr MarkerKind enemy_marker_kind(uintptr_t dti) {
+    switch (dti) {
+    case 0x11eabc8: // uEm20: Executioner Majini
+    case 0x11eaa18: // uEm21: heavy Majini variant
+    case 0x11eb2ac: // uEm26: Executioner variant
+    case 0x11eb2d0: // uEm27: Guardian of Insanity
+    case 0x11eb2f4: // uEm22: Chainsaw Majini
+    case 0x11ea9f4: // uEm23: Gatling Gun Majini
+    case 0x11ea988: // uEm24: Giant Majini
+    case 0x11ec8f8: // uEm34: Reaper
+        return KindEliteEnemy;
+    default:
+        return KindEnemy;
+    }
+}
+static_assert(enemy_marker_kind(0x11eabc8) == KindEliteEnemy && enemy_marker_kind(0x11eb2f4) == KindEliteEnemy &&
+              enemy_marker_kind(0x11ea8d4) == KindEnemy && enemy_marker_kind(0) == KindEnemy);
+
 static bool enemy_alive(BYTE *unit, BYTE *dti) {
     typedef bool(THISCALL * KnowsFn)(void *, BYTE *);
     BYTE *world = readable((void *)kAIWorld, 4) ? *(BYTE **)kAIWorld : nullptr;
@@ -1123,7 +1141,7 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
             }
             if (derives_from(dti, kEnemyDti)) {
                 if (settings.enemies && enemy_alive(unit, dti))
-                    add_marker(map, s, unit, -1, KindEnemy);
+                    add_marker(map, s, unit, -1, enemy_marker_kind((uintptr_t)dti));
                 continue;
             }
             if (coin_class() && derives_from(dti, kCoinDti)) {

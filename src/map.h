@@ -22,7 +22,7 @@ struct Settings {
     bool checkpoints = false, doors = false, events = false; // scenario area quads (developer settings)
     bool examine = true, devices = true;                     // examine spots (?) and important interactions (!)
     bool emblems = true;   // BSAA emblems
-    bool enemies = false;   // living enemies as red crosses
+    bool enemies = false;   // living enemies, including elite markers
     WorldMarkerMode worldMarkers = WorldAll; // in the 3D view; WorldMissing: treasure kinds still missing (newTreasures rule)
     float worldRange = 30;                   // meters
     TreasureHighlight newTreasures = TreasuresNotHeld; // treasure names in pink: kinds never obtained, or not held now
@@ -60,7 +60,7 @@ template <typename T> static T get(const BYTE *base, unsigned offset) {
 }
 
 // ---- Snapshot (game.cpp) ----
-enum MarkerKind : uint8_t { KindItem, KindCrate, KindRandomCrate, KindEmblem, KindScoreStar, KindPuzzle, KindCoop, KindTimeBonus, KindEnemy };
+enum MarkerKind : uint8_t { KindItem, KindCrate, KindRandomCrate, KindEmblem, KindScoreStar, KindPuzzle, KindCoop, KindTimeBonus, KindEnemy, KindEliteEnemy };
 // emblem: id = emblem number - 1 (-1 unknown); puzzle: id = the first item it still takes, more = how many others
 // source: developer label for important interactions, the object's class name (game data, never freed)
 struct Marker { float x, y, wx, wy, wz; int id; MarkerKind kind; bool otherFloor; uint8_t more; const char *source; uint32_t action; }; // action: developer, vtable

@@ -240,20 +240,26 @@ static void draw_edge_arrow(ImDrawList *d, ImVec2 p, ImVec2 from, float r, ImU32
     d->AddTriangle(tip, a, b, kOutline, 1.5f);
 }
 
-// ---- Enemies (red X) and, during GPS noise, the player (green arrow) ----
+// ---- Enemies and, during GPS noise, the player (green arrow) ----
 static const ImU32 kEnemyColor = 0xff3030ff, kPlayerArrowColor = 0xff40e040;
+static void draw_enemy_glyph(ImDrawList *d, ImVec2 p, float r, bool elite, ImU32 alpha) {
+    float cross = elite ? r * .43f : r;
+    for (int pass = 0; pass < 2; pass++) {
+        ImU32 c = pass ? with_alpha(kEnemyColor, alpha) : kOutline;
+        float width = pass ? 2.f : 4.f;
+        if (elite)
+            d->AddCircle(p, r, c, 0, width);
+        d->AddLine(ImVec2(p.x - cross, p.y - cross), ImVec2(p.x + cross, p.y + cross), c, width);
+        d->AddLine(ImVec2(p.x - cross, p.y + cross), ImVec2(p.x + cross, p.y - cross), c, width);
+    }
+}
 static void draw_enemy(ImDrawList *d, const Marker &m, const Settings &settings, const Hud &h, ImVec2 a, ImVec2 b) {
     ImVec2 p = h.at(m.x, m.y);
-    float r = settings.markerSize * .7f;
+    const bool elite = m.kind == KindEliteEnemy;
+    float r = elite ? fmaxf(5.5f, settings.markerSize * 1.4f) : settings.markerSize * .7f;
     if (p.x < a.x - r || p.x > b.x + r || p.y < a.y - r || p.y > b.y + r) // ponytail: no edge arrows, enemies are many
         return;
-    ImU32 color = m.otherFloor ? with_alpha(kEnemyColor, kOtherFloorAlpha) : kEnemyColor;
-    for (int pass = 0; pass < 2; pass++) {
-        ImU32 c = pass ? color : kOutline;
-        float width = pass ? 2.f : 4.f;
-        d->AddLine(ImVec2(p.x - r, p.y - r), ImVec2(p.x + r, p.y + r), c, width);
-        d->AddLine(ImVec2(p.x - r, p.y + r), ImVec2(p.x + r, p.y - r), c, width);
-    }
+    draw_enemy_glyph(d, p, r, elite, m.otherFloor ? kOtherFloorAlpha : 0xff);
 }
 static void draw_player_arrow(ImDrawList *d, const Snapshot &s, const Settings &settings, const Hud &h) {
     ImVec2 p = h.at(s.playerX, s.playerY), ahead = h.at(s.aheadX, s.aheadY);
@@ -566,7 +572,7 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
             const Marker &m = s.markers[i];
             if (m.otherFloor != (pass == 0))
                 continue;
-            if (m.kind == KindEnemy) {
+            if (m.kind == KindEnemy || m.kind == KindEliteEnemy) {
                 draw_enemy(draw, m, settings, h, a, b);
                 continue;
             }
@@ -654,8 +660,8 @@ static void panel_icon(PanelIcon icon) {
     switch (icon) {
     case IconRandomCrate: draw_crate(d, c, r * .8f, 0xffffffff); break;
     case IconEnemy:
-        d->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), kEnemyColor, 2);
-        d->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), kEnemyColor, 2);
+        draw_enemy_glyph(d, left, r * .48f, false, 0xff);
+        draw_enemy_glyph(d, right, r * .72f, true, 0xff);
         break;
     case IconStars:
         fill_star(d, left, r * .9f, kEmblemColor);
@@ -693,7 +699,7 @@ static void map_tab(Settings &s) {
     panel_icon(IconRandomCrate);
     ImGui::Checkbox(T("Containers with a random item (white squares)", "내용이 무작위인 상자 (흰 사각형)"), &s.randomCrates);
     panel_icon(IconEnemy);
-    ImGui::Checkbox(T("Enemies (red X)", "적 (빨간 X)"), &s.enemies);
+    ImGui::Checkbox(T("Enemies (red X), elite enemies (red circled X)", "적 (빨간 X), 강적 (빨간 원 안의 X)"), &s.enemies);
     panel_icon(IconStars);
     ImGui::Checkbox(T("BSAA emblems (blue stars), score stars (gold stars)", "BSAA 엠블럼 (파란 별), 스코어 스타 (금색 별)"), &s.emblems);
     const char *highlights[] = {T("Off", "끔"), T("Never obtained", "한 번도 얻지 못한 종류"),
