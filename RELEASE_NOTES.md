@@ -1,3 +1,9 @@
+# RE5 Intel Map 1.1.1
+
+- Fixed a crash that could occur when a match or stage changed.
+
+To update, replace `RE5.AnnotatedMap.asi` in the game folder. Your `RE5.AnnotatedMap.ini` settings can stay.
+
 # RE5 Intel Map 1.1.0
 
 - Choose each marker category’s display mode in **F7 → Map**: off, minimap only, or minimap and game view.

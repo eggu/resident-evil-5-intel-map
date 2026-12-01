@@ -15,7 +15,7 @@
 #include "hook_chain.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
-const char *const kVersion = "RE5 Intel Map 1.1.0";
+const char *const kVersion = "RE5 Intel Map 1.1.1";
 static const uintptr_t kRenderer = 0x12345d4;
 static const unsigned kRendererDevice = 0x34;
 

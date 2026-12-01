@@ -310,7 +310,7 @@ bool item_name(int id, ItemName &out) {
 }
 BYTE *message_font_texture() {
     BYTE *system = message_system();
-    return readable(system, kFontTexture + 4) ? get<BYTE *>(system, kFontTexture) : nullptr;
+    return system && readable(system + kFontTexture, 4) ? get<BYTE *>(system, kFontTexture) : nullptr; // probe only the field
 }
 
 // ---- Capture ----
@@ -868,7 +868,7 @@ static void read_chapter_stats(Snapshot &s) {
 }
 static void read_mercenaries(BYTE *map, Snapshot &s, MarkerDisplay partners) {
     BYTE *holder = readable((void *)kModeHolder, 4) ? *(BYTE **)kModeHolder : nullptr;
-    BYTE *info = readable(holder, kModeInfo + 4) ? get<BYTE *>(holder, kModeInfo) : nullptr;
+    BYTE *info = holder && readable(holder + kModeInfo, 4) ? get<BYTE *>(holder, kModeInfo) : nullptr;
     if (!readable(info, kMerceVariant + 1))
         return;
     int mode = get<int>(info, kGameMode);
@@ -949,7 +949,7 @@ static bool switch_class(BYTE *dti) {
     return class_named(kSwitchDti, "uOmSwitch", ok) && derives_from(dti, kSwitchDti);
 }
 static uintptr_t current_action(BYTE *unit) {
-    BYTE *action = readable(unit, kCurrentAction + 4) ? get<BYTE *>(unit, kCurrentAction) : nullptr;
+    BYTE *action = unit && readable(unit + kCurrentAction, 4) ? get<BYTE *>(unit, kCurrentAction) : nullptr;
     return readable(action, 4) ? get<uintptr_t>(action, 0) : 0;
 }
 static bool joke_class(BYTE *dti) {
