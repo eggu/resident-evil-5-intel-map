@@ -13,7 +13,11 @@ extern const char *const kVersion;
 // ---- Settings (main.cpp) ----
 // Auto: Korean when Windows' UI language is Korean, else English. Korean also needs a Hangul font (korean_font()).
 enum Language : uint8_t { LanguageAuto, LanguageEnglish, LanguageKorean };
-enum MarkerDisplay : uint8_t { MarkerOff, MarkerMap, MarkerBoth };
+// The values are the INI numbers: 0 off, 1 minimap only, 3 game view only, 5 both (2 is the old "both", read as 5).
+enum MarkerDisplay : uint8_t { MarkerOff = 0, MarkerMap = 1, MarkerWorld = 3, MarkerBoth = 5 };
+static const MarkerDisplay kMarkerChoices[] = {MarkerOff, MarkerMap, MarkerWorld, MarkerBoth}; // panel order
+inline bool on_map(MarkerDisplay m) { return m == MarkerMap || m == MarkerBoth; }
+inline bool in_world(MarkerDisplay m) { return m == MarkerBoth || m == MarkerWorld; }
 enum TreasureHighlight { TreasuresOff, TreasuresNeverObtained, TreasuresNotHeld };
 struct Settings {
     bool enabled = true, names = true, offMap = true, developer = false;
@@ -24,6 +28,7 @@ struct Settings {
     MarkerDisplay timeBonus = MarkerMap, comboBonus = MarkerMap, examine = MarkerMap, devices = MarkerMap, coop = MarkerMap;
     float worldRange = 30;                   // meters
     TreasureHighlight newTreasures = TreasuresNotHeld; // treasure names in pink: kinds never obtained, or not held now
+    bool fullMapMarkers = true, fullMapNames = false; // 3-1 full map (also while riding the boat): markers and their names
     bool chapterStats = true; // time, accuracy, kills and deaths of the chapter under the minimap
     bool otherFloorNames = true; // names of the faded markers on another floor (off: only this floor's names)
     bool gpsNoise = true; // keep markers while the minimap shows GPS UNAVAILABLE
@@ -33,17 +38,20 @@ struct Settings {
     MarkerDisplay show[CategoryCount] = {MarkerMap, MarkerMap, MarkerMap, MarkerMap, MarkerMap, MarkerMap, MarkerMap, MarkerMap};
     bool show_world() const {
         for (auto mode : show)
-            if (mode == MarkerBoth)
+            if (in_world(mode))
                 return true;
-        return randomCrates == MarkerBoth || emblems == MarkerBoth || scoreStars == MarkerBoth || enemies == MarkerBoth ||
-               eliteEnemies == MarkerBoth || partners == MarkerBoth || missingTreasure == MarkerBoth ||
-               timeBonus == MarkerBoth || comboBonus == MarkerBoth ||
-               examine == MarkerBoth || devices == MarkerBoth || coop == MarkerBoth;
+        const MarkerDisplay others[] = {randomCrates, emblems, scoreStars, enemies, eliteEnemies, partners, missingTreasure, timeBonus,
+                                        comboBonus, examine, devices, coop};
+        for (auto mode : others)
+            if (in_world(mode))
+                return true;
+        return false;
     }
     Language language = LanguageEnglish; // item names, the settings panel and the texts under the minimap
+    float markerOpacity = 1, nameOpacity = 1; // minimap and in-world markers and their names (the player arrow stays opaque)
     float markerSize = 4, nameSize = 14, guiScale = 0; // guiScale 0 = the 1280x720 HUD layout at 16:9, centered like the game
 };
-static const float kMinMarker = 2, kMaxMarker = 20, kMinName = 8, kMaxName = 36, kMaxGuiScale = 10;
+static const float kMinMarker = 2, kMaxMarker = 20, kMinName = 8, kMaxName = 36, kMaxGuiScale = 10, kMinOpacity = .1f;
 static const float kMinWorldRange = 5, kMaxWorldRange = 200; // meters
 static const float kMaxNoiseZoom = 4;
 Settings current();
@@ -66,7 +74,7 @@ template <typename T> static T get(const BYTE *base, unsigned offset) {
 }
 
 // ---- Snapshot (game.cpp) ----
-enum MarkerKind : uint8_t { KindItem, KindCrate, KindRandomCrate, KindEmblem, KindScoreStar, KindPuzzle, KindCoop, KindTimeBonus, KindEnemy, KindEliteEnemy };
+enum MarkerKind : uint8_t { KindItem, KindCrate, KindRandomCrate, KindEmblem, KindScoreStar, KindPuzzle, KindCoop, KindTimeBonus, KindEnemy, KindEliteEnemy, KindChicken };
 // emblem: id = emblem number - 1 (-1 unknown); puzzle: id = the first item it still takes, more = how many others
 // source: developer label for important interactions, the object's class name (game data, never freed)
 struct Marker { float x, y, wx, wy, wz; int id; MarkerKind kind; bool otherFloor; uint8_t more; const char *source; uint32_t action; }; // action: developer, vtable
@@ -81,6 +89,7 @@ struct Snapshot {
     float left, top, right, bottom, layoutScale, zoom, rotation; // minimap rectangle in 1280x720 HUD units
     int floor, units, markerCount, playerCount, setItemCount, hiddenCount, objectCount, idCount, areaCount, scenario, unavailable;
     float captureMs; // game-thread cost of building this snapshot
+    bool fixedMap;            // 3-1 full map: the background is fixed and only the native arrow moves (game.cpp fixed_map_state)
     bool noise;               // GPS UNAVAILABLE: markers are relative to the player
     float originX, originY;   // subtracted from minimap offsets (the player's offset while noise is shown)
     bool viewValid;           // viewProj: the camera's view * projection (geometry.h project_view)
@@ -123,7 +132,8 @@ inline MarkerDisplay marker_display(const Settings &s, const Snapshot &snapshot,
     case KindPuzzle: return s.devices;
     case KindCoop: return s.coop;
     case KindTimeBonus: return s.timeBonus;
-    case KindEnemy: return s.enemies;
+    case KindEnemy:
+    case KindChicken: return s.enemies;
     case KindEliteEnemy: return s.eliteEnemies;
     case KindItem: if (m.id == kComboBonus) return s.comboBonus; break;
     case KindCrate: break;

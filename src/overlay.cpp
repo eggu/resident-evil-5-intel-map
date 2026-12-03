@@ -59,8 +59,43 @@ static ImVec2 text_size(const char *text) {
     ImVec2 size = ImGui::CalcTextSize(text);
     return ImVec2(size.x * textScale, size.y * textScale);
 }
+// Opacity: markers and names are drawn as usual, then their vertices are faded. While a fade is open, each name
+// fades itself at once and keeps its vertex range so the marker pass skips it.
+static struct {
+    bool open;
+    float names;
+    ImVector<int> ranges; // start, end pairs in the draw list's vertex buffer, in drawing order
+} fade;
+static void fade_vertices(ImDrawList *d, int from, int to, float alpha) {
+    for (int i = from; alpha < 1 && i < to; i++) {
+        ImU32 &c = d->VtxBuffer[i].col;
+        c = (c & 0x00ffffff) | (ImU32)((c >> 24) * alpha + .5f) << 24;
+    }
+}
+static void name_drawn(ImDrawList *d, int from) {
+    if (!fade.open)
+        return;
+    fade_vertices(d, from, d->VtxBuffer.Size, fade.names);
+    fade.ranges.push_back(from);
+    fade.ranges.push_back(d->VtxBuffer.Size);
+}
+static int begin_fade(ImDrawList *d, float names) {
+    fade.open = true, fade.names = names;
+    fade.ranges.resize(0);
+    return d->VtxBuffer.Size;
+}
+static void end_fade(ImDrawList *d, int from, float markers) {
+    for (int i = 0; i < fade.ranges.Size; i += 2) {
+        fade_vertices(d, from, fade.ranges[i], markers);
+        from = fade.ranges[i + 1];
+    }
+    fade_vertices(d, from, d->VtxBuffer.Size, markers);
+    fade.open = false;
+}
 static void add_text(ImDrawList *d, ImVec2 at, ImU32 color, const char *text) {
+    int from = d->VtxBuffer.Size;
     d->AddText(nullptr, text_height(), at, color, text);
+    name_drawn(d, from);
 }
 // Message font: 36-pixel cells, glyph advance in units where 126 is a full cell.
 static const float kCell = 36, kFullAdvance = 126;
@@ -151,7 +186,7 @@ static float name_width(const ItemName &name, float size) {
 }
 static void draw_name(ImDrawList *draw, const FontTexture &font, const ItemName &name, ImVec2 at, float size, ImU32 color) {
     float scale = size / kCell, x = at.x;
-    int columns = (int)(font.width / kCell);
+    int columns = (int)(font.width / kCell), from = draw->VtxBuffer.Size;
     draw->AddRectFilled(ImVec2(at.x - 2, at.y - 1), ImVec2(at.x + name_width(name, size) + 2, at.y + size + 1), 0x99000000, 2);
     for (int i = 0; i < name.count; i++) {
         float advance = name.advance[i] * kCell / kFullAdvance;
@@ -165,6 +200,7 @@ static void draw_name(ImDrawList *draw, const FontTexture &font, const ItemName 
         }
         x += advance * scale;
     }
+    name_drawn(draw, from);
 }
 
 // ---- Shapes ----
@@ -212,8 +248,10 @@ static float draw_item_label(ImDrawList *d, const FontTexture &font, int id, ImV
         ImVec2 size2 = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, text);
         if (!d)
             return size2.x;
+        int from = d->VtxBuffer.Size;
         d->AddRectFilled(ImVec2(at.x - 2, at.y - 1), ImVec2(at.x + size2.x + 2, at.y + size2.y + 1), 0x99000000, 2);
         d->AddText(nullptr, size, at, color, text);
+        name_drawn(d, from);
         return size2.x;
     }
     ItemName name;
@@ -228,7 +266,7 @@ static void draw_action_icon(ImDrawList *d, ImVec2 p, float r, ImU32 color, cons
     d->AddCircleFilled(p, r * 1.3f, with_alpha(0xff000000, 0xa0));
     d->AddCircle(p, r * 1.3f, color, 0, 1.5f);
     ImVec2 size = text_size(glyph);
-    add_text(d, ImVec2(p.x - size.x / 2, p.y - size.y / 2), color, glyph);
+    d->AddText(nullptr, text_height(), ImVec2(p.x - size.x / 2, p.y - size.y / 2), color, glyph); // part of the marker, not a name
 }
 static void draw_edge_arrow(ImDrawList *d, ImVec2 p, ImVec2 from, float r, ImU32 color) {
     float dx = p.x - from.x, dy = p.y - from.y, length = std::sqrt(dx * dx + dy * dy);
@@ -242,10 +280,11 @@ static void draw_edge_arrow(ImDrawList *d, ImVec2 p, ImVec2 from, float r, ImU32
 
 // ---- Enemies and, during GPS noise, the player (green arrow) ----
 static const ImU32 kEnemyColor = 0xff3030ff, kPlayerArrowColor = 0xff40e040;
-static void draw_enemy_glyph(ImDrawList *d, ImVec2 p, float r, bool elite, ImU32 alpha) {
+static const ImU32 kChickenColor = 0xffffffff;
+static void draw_enemy_glyph(ImDrawList *d, ImVec2 p, float r, bool elite, ImU32 alpha, ImU32 color = kEnemyColor) {
     float cross = elite ? r * .43f : r;
     for (int pass = 0; pass < 2; pass++) {
-        ImU32 c = pass ? with_alpha(kEnemyColor, alpha) : kOutline;
+        ImU32 c = pass ? with_alpha(color, alpha) : kOutline;
         float width = pass ? 2.f : 4.f;
         if (elite)
             d->AddCircle(p, r, c, 0, width);
@@ -259,7 +298,7 @@ static void draw_enemy(ImDrawList *d, const Marker &m, const Settings &settings,
     float r = elite ? fmaxf(5.5f, settings.markerSize * 1.4f) : settings.markerSize * .7f;
     if (p.x < a.x - r || p.x > b.x + r || p.y < a.y - r || p.y > b.y + r) // ponytail: no edge arrows, enemies are many
         return;
-    draw_enemy_glyph(d, p, r, elite, m.otherFloor ? kOtherFloorAlpha : 0xff);
+    draw_enemy_glyph(d, p, r, elite, m.otherFloor ? kOtherFloorAlpha : 0xff, m.kind == KindChicken ? kChickenColor : kEnemyColor);
 }
 static void draw_player_arrow(ImDrawList *d, const Snapshot &s, const Settings &settings, const Hud &h) {
     ImVec2 p = h.at(s.playerX, s.playerY), ahead = h.at(s.aheadX, s.aheadY);
@@ -339,14 +378,18 @@ static bool world_screen_point(const Snapshot &s, const Settings &settings, floa
 }
 static float banded_text(ImDrawList *d, ImVec2 at, float size, ImU32 color, const char *text) {
     ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, text);
+    int from = d->VtxBuffer.Size;
     d->AddRectFilled(ImVec2(at.x - 2, at.y - 1), ImVec2(at.x + extent.x + 2, at.y + extent.y + 1), 0x99000000, 2);
     d->AddText(nullptr, size, at, color, text);
+    name_drawn(d, from);
     return extent.x;
 }
+// Examine spots, devices and co-op points sit on the floor; their game-view icons are drawn this high (cm) above it.
+static const float kActionLift = 90;
 static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &settings, const FontTexture &font, const Marker &m) {
     ImVec2 p;
-    float meters;
-    if (marker_display(settings, s, m) != MarkerBoth || !world_screen_point(s, settings, m.wx, m.wy, m.wz, p, meters))
+    float meters, lift = m.kind == KindPuzzle || m.kind == KindCoop ? kActionLift : 0;
+    if (!in_world(marker_display(settings, s, m)) || !world_screen_point(s, settings, m.wx, m.wy + lift, m.wz, p, meters))
         return;
     float r = settings.markerSize * 1.4f;
     ImU32 color = 0xffffffff;
@@ -356,7 +399,8 @@ static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &
     switch (m.kind) {
     case KindEnemy:
     case KindEliteEnemy:
-        draw_enemy_glyph(d, p, r, m.kind == KindEliteEnemy, 0xff);
+    case KindChicken:
+        draw_enemy_glyph(d, p, r, m.kind == KindEliteEnemy, 0xff, m.kind == KindChicken ? kChickenColor : kEnemyColor);
         return;
     case KindEmblem:
     case KindScoreStar:
@@ -428,10 +472,10 @@ static void draw_world(const Snapshot &s, const Settings &settings, const FontTe
         MarkerDisplay mode = a.kind == AreaExamine ? settings.examine : a.kind == AreaDevice ? settings.devices : MarkerOff;
         ImVec2 p;
         float meters;
-        if (mode == MarkerBoth && world_screen_point(s, settings, a.wx, a.wy, a.wz, p, meters))
+        if (in_world(mode) && world_screen_point(s, settings, a.wx, a.wy + kActionLift, a.wz, p, meters))
             draw_action_icon(d, p, settings.markerSize * 1.4f, areaColors[a.kind], a.kind == AreaExamine ? "?" : "!");
     }
-    if (settings.partners == MarkerBoth)
+    if (in_world(settings.partners))
         for (int i = 0; i < s.extraPartnerCount; i++) {
             const float *w = s.extraPartners[i].world;
             ImVec2 p;
@@ -524,7 +568,7 @@ static void draw_areas(ImDrawList *draw, const Snapshot &s, const Settings &sett
     ImVec2 center((a.x + b.x) / 2, (a.y + b.y) / 2);
     for (int i = 0; i < s.areaCount; i++) {
         const Area &area = s.areas[i];
-        if ((area.kind == AreaExamine && !settings.examine) || (area.kind == AreaDevice && !settings.devices))
+        if ((area.kind == AreaExamine && !on_map(settings.examine)) || (area.kind == AreaDevice && !on_map(settings.devices)))
             continue;
         ImU32 color = areaColors[area.kind];
         if (area.otherFloor)
@@ -630,7 +674,9 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
         }
     }
     ImDrawList *draw = ImGui::GetBackgroundDrawList();
+    int faded = begin_fade(draw, settings.nameOpacity);
     draw_world(s, settings, font);
+    end_fade(draw, faded, settings.markerOpacity);
     if (settings.developer)
         draw->AddRect(a, b, 0xff00ff00);
     if (s.stage / 100 == 7 ? settings.scoreStars : settings.emblems) // outside the clip: one line under the minimap, emblems on the left, rank on the right
@@ -641,15 +687,24 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
         draw_chapter_stats(draw, s, b.x, b.y + 4);
     if (s.noise && settings.noiseCover > 0) // dim the game's GPS UNAVAILABLE noise and text under the markers
         draw->AddRectFilled(a, b, IM_COL32(0, 0, 0, (int)(settings.noiseCover * 255 + .5f)));
+    if (s.fixedMap) { // 3-1 full map: the whole swamp in one view, so the markers and names inside it are smaller
+        settings.markerSize *= .65f;
+        settings.nameSize *= .8f;
+        textScale *= .8f;
+        settings.names = settings.names && settings.fullMapNames;
+    }
     draw->PushClipRect(a, b, true);
-    draw_areas(draw, s, settings, h, a, b);
+    const bool hideAnnotations = s.fixedMap && !settings.fullMapMarkers; // the player arrow below and the in-world markers above stay
+    faded = begin_fade(draw, settings.nameOpacity);
+    if (!hideAnnotations)
+        draw_areas(draw, s, settings, h, a, b);
     float r = settings.markerSize;
     for (int pass = 0; pass < 2; pass++) // other floors first, so the current floor stays on top
-        for (int i = 0; i < s.markerCount; i++) {
+        for (int i = 0; !hideAnnotations && i < s.markerCount; i++) {
             const Marker &m = s.markers[i];
-            if (m.otherFloor != (pass == 0) || marker_display(settings, s, m) == MarkerOff)
+            if (m.otherFloor != (pass == 0) || !on_map(marker_display(settings, s, m)))
                 continue;
-            if (m.kind == KindEnemy || m.kind == KindEliteEnemy) {
+            if (m.kind == KindEnemy || m.kind == KindEliteEnemy || m.kind == KindChicken) {
                 draw_enemy(draw, m, settings, h, a, b);
                 continue;
             }
@@ -697,7 +752,7 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
                 add_text(draw, ImVec2(p.x - r, p.y + r + 1), color, label);
             }
         }
-    for (int i = 0; settings.partners && i < s.extraPartnerCount; i++) {
+    for (int i = 0; !hideAnnotations && on_map(settings.partners) && i < s.extraPartnerCount; i++) {
         const auto &partner = s.extraPartners[i];
         ImVec2 p = h.at(partner.x, partner.y);
         float arrowSize = r * 1.3f;
@@ -708,6 +763,7 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
             draw_partner_arrow(draw, p, h.at(partner.aheadX, partner.aheadY), arrowSize, kPartnerColor);
         }
     }
+    end_fade(draw, faded, settings.markerOpacity); // the player arrow below stays opaque
     if (s.noise && s.hasPlayer) // the game hides its own arrow during the noise
         draw_player_arrow(draw, s, settings, h);
     if (settings.developer && s.hasPlayer) { // where the mod puts the player, to compare with the game's arrow
@@ -760,16 +816,48 @@ static void panel_icon(PanelIcon icon) {
     ImGui::SameLine();
 }
 // Settings panel: what the map shows (Map tab) and how the mod runs (Settings tab: language, scale, developer tools).
+static const char *const *marker_choices() { // in kMarkerChoices order
+    static const char *choices[4];
+    choices[0] = T("Off", "끔"), choices[1] = T("Minimap only", "미니맵만");
+    choices[2] = T("Game view only", "실제 위치만"), choices[3] = T("Minimap + game view", "미니맵 + 실제 위치");
+    return choices;
+}
+static int choice_index(MarkerDisplay mode) {
+    for (int i = 0; i < 4; i++)
+        if (kMarkerChoices[i] == mode)
+            return i;
+    return 0;
+}
 static void marker_combo(const char *label, MarkerDisplay &mode) {
-    const char *choices[] = {T("Off", "끔"), T("Minimap only", "미니맵만"),
-                             T("Minimap + game view", "미니맵 + 실제 위치")};
-    int selected = mode;
+    int selected = choice_index(mode);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 13);
-    if (ImGui::Combo(label, &selected, choices, IM_ARRAYSIZE(choices)))
-        mode = (MarkerDisplay)selected;
+    if (ImGui::Combo(label, &selected, marker_choices(), 4))
+        mode = kMarkerChoices[selected];
+}
+static void all_markers_combo(Settings &s) {
+    MarkerDisplay *all[] = {&s.missingTreasure, &s.randomCrates, &s.enemies, &s.eliteEnemies, &s.emblems, &s.scoreStars, &s.timeBonus,
+                            &s.comboBonus, &s.partners, &s.examine, &s.devices, &s.coop};
+    const char *const *choices = marker_choices();
+    bool same = true;
+    for (MarkerDisplay *m : all)
+        same = same && *m == s.show[0];
+    for (MarkerDisplay m : s.show)
+        same = same && m == s.show[0];
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 13);
+    if (!ImGui::BeginCombo(T("All markers at once", "모든 표식 한 번에"), same ? choices[choice_index(s.show[0])] : T("Mixed", "항목마다 다름")))
+        return;
+    for (int i = 0; i < 4; i++)
+        if (ImGui::Selectable(choices[i], same && s.show[0] == kMarkerChoices[i])) {
+            for (MarkerDisplay *m : all)
+                *m = kMarkerChoices[i];
+            for (MarkerDisplay &m : s.show)
+                m = kMarkerChoices[i];
+        }
+    ImGui::EndCombo();
 }
 static void map_tab(Settings &s) {
     ImGui::Checkbox(T("Show markers", "표식 표시"), &s.enabled);
+    all_markers_combo(s);
     ImGui::SeparatorText(T("Categories", "분류"));
     for (int c = 0; c < CategoryCount; c++) {
         shape_icon((Category)c);
@@ -811,18 +899,34 @@ static void map_tab(Settings &s) {
     marker_combo(T("Puzzles and devices (orange !)", "퍼즐과 장치 (주황 !)"), s.devices);
     panel_icon(IconInteraction);
     marker_combo(T("Co-op actions (orange !)", "협력 동작 (주황 !)"), s.coop);
-    ImGui::SliderFloat(T("Game-view marker range", "실제 위치 표식 거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m",
-                       ImGuiSliderFlags_AlwaysClamp);
     ImGui::SeparatorText(T("Display", "표시"));
     ImGui::Checkbox(T("Item names", "아이템 이름"), &s.names);
     ImGui::Checkbox(T("Names of faded markers on another floor", "다른 층의 흐린 표식 이름"), &s.otherFloorNames);
     panel_icon(IconEdgeArrow);
     ImGui::Checkbox(T("Arrows at the edge for items outside the minimap", "미니맵 밖 아이템은 가장자리 화살표"), &s.offMap);
+    ImGui::Checkbox(T("Chapter stats under the minimap (Mercenaries: team kills, score and rank)",
+                      "미니맵 아래 챕터 기록 (용병 모드: 팀 처치 수·점수·랭크)"),
+                    &s.chapterStats);
+    ImGui::SliderFloat(T("Game-view marker range", "실제 위치 표식 거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::TextWrapped("%s", T("Faded markers are on another floor.", "흐린 표식은 다른 층에 있습니다."));
+    ImGui::SeparatorText(T("Size and opacity", "크기와 불투명도"));
+    ImGui::SliderFloat(T("Marker size", "표식 크기"), &s.markerSize, kMinMarker, kMaxMarker, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat(T("Name size", "이름 크기"), &s.nameSize, kMinName, kMaxName, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
+                       ImGuiSliderFlags_AlwaysClamp);
+    float opacity[2] = {s.markerOpacity * 100, s.nameOpacity * 100};
+    if (ImGui::SliderFloat(T("Marker opacity", "표식 불투명도"), &opacity[0], kMinOpacity * 100, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+        s.markerOpacity = opacity[0] / 100;
+    if (ImGui::SliderFloat(T("Name opacity", "이름 불투명도"), &opacity[1], kMinOpacity * 100, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+        s.nameOpacity = opacity[1] / 100;
+    ImGui::SeparatorText(T("Chapter-specific", "특정 챕터 전용"));
     panel_icon(IconPlayerArrow);
     ImGui::Checkbox(T("Keep markers while the minimap shows GPS UNAVAILABLE (you: green arrow)",
                       "미니맵이 GPS UNAVAILABLE일 때도 표식 유지 (내 위치와 방향은 초록 화살표)"),
                     &s.gpsNoise);
     if (s.gpsNoise) {
+        ImGui::Indent();
         ImGui::Checkbox(T("Turn the minimap with you during the noise (facing up)", "잡음 중 미니맵을 캐릭터 방향으로 회전 (정면이 위)"),
                         &s.noiseRotate);
         ImGui::SliderFloat(T("Minimap zoom during the noise", "잡음 중 미니맵 확대"), &s.noiseZoom, 1, kMaxNoiseZoom, "x%.1f",
@@ -831,15 +935,14 @@ static void map_tab(Settings &s) {
         if (ImGui::SliderFloat(T("Cover over the GPS UNAVAILABLE noise", "GPS UNAVAILABLE 잡음 가림"), &cover, 0, 100, "%.0f%%",
                                ImGuiSliderFlags_AlwaysClamp))
             s.noiseCover = cover / 100;
+        ImGui::Unindent();
     }
-    ImGui::Checkbox(T("Chapter stats under the minimap (Mercenaries: team kills, score and rank)",
-                      "미니맵 아래 챕터 기록 (용병 모드: 팀 처치 수·점수·랭크)"),
-                    &s.chapterStats);
-    ImGui::SliderFloat(T("Marker size", "표식 크기"), &s.markerSize, kMinMarker, kMaxMarker, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
-                       ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderFloat(T("Name size", "이름 크기"), &s.nameSize, kMinName, kMaxName, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
-                       ImGuiSliderFlags_AlwaysClamp);
-    ImGui::TextWrapped("%s", T("Faded markers are on another floor.", "흐린 표식은 다른 층에 있습니다."));
+    ImGui::Checkbox(T("Markers on the 3-1 full map (smaller there)", "3-1 전체 지도에 표식 표시 (작게 표시)"), &s.fullMapMarkers);
+    if (s.fullMapMarkers) {
+        ImGui::Indent();
+        ImGui::Checkbox(T("Names on the 3-1 full map", "3-1 전체 지도에서 이름 표시"), &s.fullMapNames);
+        ImGui::Unindent();
+    }
 }
 static void settings_tab(Settings &s) {
     const char *languages[] = {T("Auto (Windows language)", "자동 (Windows 언어)"), "English", "한국어"};

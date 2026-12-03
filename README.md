@@ -27,6 +27,7 @@ English | [한국어](README.ko.md)
 | `C` yellow | Combo bonus | The Mercenaries: extends combo time |
 | ▮ pink | File | documents |
 | ✕ red | Enemy | ordinary enemies |
+| ✕ white | Chicken | shown with enemies (`Enemy` setting) |
 | ⊗ red | Elite enemy | e.g. Executioner, Chainsaw, Gatling Gun and Giant Majini, Guardian of Insanity, Reaper |
 | ➤ pink | Additional AI partner | Second and third Battle Buddy partners in The Mercenaries and The Mercenaries Reunion |
 | □ colored square | Container (fixed item) | color and name of the item inside |
@@ -66,7 +67,7 @@ Exit the game and delete `RE5.AnnotatedMap.asi`, `RE5.AnnotatedMap.ini` and `RE5
 ## Settings (`RE5.AnnotatedMap.ini`)
 
 Edit the INI only while the game is closed.
-In the Map tab, marker categories use `0` for off, `1` for minimap only, and `2` for both the minimap and the game view. Game-view markers can be seen through walls.
+In the Map tab, marker categories use `0` for off, `1` for minimap only, `3` for the game view only, and `5` for both the minimap and the game view (`2` from older versions also means both). "All markers at once" sets every category together. Game-view markers can be seen through walls.
 
 | Key | Default | Description |
 |---|---|---|
@@ -80,13 +81,17 @@ In the Map tab, marker categories use `0` for off, `1` for minimap only, and `2`
 | `NoiseRotate` | `1` | Turn the minimap with you while "GPS UNAVAILABLE" is shown (facing up) |
 | `WorldRange` | `30` | Range of the on-screen markers (meters, 5–200) |
 | `ChapterStats` | `1` | Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: team kills, score and rank) |
+| `FullMapMarkers` | `1` | Show markers on the 3-1 full map, which is also shown while riding the boat. Markers there are drawn smaller |
+| `FullMapNames` | `0` | Show names on the 3-1 full map |
 | `MarkerSize` | `4` | Marker size (pixels at 1080p, 2–20) |
 | `NameSize` | `14` | Name size (pixels at 1080p, 8–36) |
+| `MarkerOpacity` | `100` | Opacity of the markers on the minimap and in the game view, in percent (10–100) |
+| `NameOpacity` | `100` | Opacity of the names, in percent (10–100) |
 | `Language` | `en` | `en`, `ko`, or `auto` (Windows language). Korean needs a Hangul font in Windows |
 | `GuiScale` | `0` | `0` fits the screen. Change it only if markers do not line up with the minimap |
 | Item categories | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other`. A container with fixed contents follows its item category |
 | Other marker categories | `1` | `RandomContainer`, `Enemy`, `EliteEnemy`, `TimeBonus`, `ComboBonus`, `ExtraPartner` |
-| Collection markers | `2` | `Emblem`, `ScoreStar`, `MissingTreasure`. Missing treasures follow the collection rule selected under `NewTreasures` (never obtained when highlighting is off) |
+| Collection markers | `5` | `Emblem`, `ScoreStar`, `MissingTreasure`. Missing treasures follow the collection rule selected under `NewTreasures` (never obtained when highlighting is off) |
 | `[Areas]` marker categories | `1` | `Examine`, `Device`, `Coop` |
 | `NewTreasures` | `2` | Treasure names in pink. `0` off, `1` kinds never obtained, `2` kinds not held now |
 | `PanelKey` | `F7` | Settings panel key (`F1`–`F24`, a letter or a digit). Restart after changing |

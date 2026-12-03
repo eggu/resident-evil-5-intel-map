@@ -446,8 +446,40 @@ static void world_position(const BYTE *unit, float out[3]) {
     }
     out[0] = get<float>(unit, kPosition), out[1] = get<float>(unit, kPosition + 4), out[2] = get<float>(unit, kPosition + 8);
 }
+// The full map (3-1 default view): the map update (0xa16000) leaves the background still and moves the player arrow to
+// the floor's (+0x14, +0x18) offset plus the player's map pixel (0xa16723-0xa16737), so a point sits at that offset
+// plus its own map pixel, with no turn and no recentering. The map pixel is the first half of 0xa146c0 (floor table
+// entry at +0x6e8 + floor * 0x20: +0xc/+0x10 origin, +0x14/+0x18 size; floor object ints +0x24..+0x30 the pixel box).
+// Mode +0x19b4 != 0 with +0x19b8 != 0 is that state; with +0x19b8 == 0 the arrow stays centered and the map turns.
+static const unsigned kMapMode = 0x19b4, kFloorOffsetX = 0x14, kFloorOffsetY = 0x18, kFloorBox = 0x24;
+static const int kStageSwamp = 5; // chapter 3-1
+static bool full_map_point(BYTE *map, float wx, float wz, float &x, float &y) {
+    int floor = get<int>(map, kMapFloor);
+    BYTE *table = get<BYTE *>(map, kMapFloors), *object = floor >= 0 && floor < 8 ? get<BYTE *>(map, 0x6ec + floor * 4) : nullptr;
+    float px = 0, py = 0;
+    if (object && table) {
+        if (!readable(object, kFloorBox + 16) || !readable(table + floor * 0x20, 0x20))
+            return false;
+        const BYTE *entry = table + floor * 0x20;
+        float width = (float)(get<int>(object, kFloorBox + 8) - get<int>(object, kFloorBox)),
+              height = (float)(get<int>(object, kFloorBox + 12) - get<int>(object, kFloorBox + 4));
+        px = (wx - get<float>(entry, 0xc)) / get<float>(entry, 0x14) * width;
+        py = (wz - get<float>(entry, 0x10)) / get<float>(entry, 0x18) * height;
+    }
+    if (object) {
+        px += (float)get<int>(object, kFloorOffsetX);
+        py += (float)get<int>(object, kFloorOffsetY);
+    }
+    x = px, y = py;
+    return std::isfinite(x) && std::isfinite(y);
+}
 static void project_xz(BYTE *map, const Snapshot &s, float wx, float wz, float &x, float &y) {
     float dx = 0, dy = 0;
+    if (s.fixedMap && full_map_point(map, wx, wz, dx, dy)) {
+        x = (s.left + s.right) / 2 + dx * s.layoutScale;
+        y = (s.top + s.bottom) / 2 + dy * s.layoutScale;
+        return;
+    }
     ((MapProjectFn)kMapProject)(map, wx, wz, &dx, &dy);
     x = (s.left + s.right) / 2 + (dx - s.originX) * s.layoutScale;
     y = (s.top + s.bottom) / 2 + (dy - s.originY) * s.layoutScale;
@@ -468,17 +500,20 @@ static constexpr MarkerKind enemy_marker_kind(uintptr_t dti) {
     case 0x11ea988: // uEm24: Giant Majini
     case 0x11ec8f8: // uEm34: Reaper
         return KindEliteEnemy;
+    case 0x11ef6ac: // uEm62: chicken (uEmAnimal; the developer list beside two chickens, 1-1/1-2 village, 2026-12-03)
+        return KindChicken;
     default:
         return KindEnemy;
     }
 }
 static_assert(enemy_marker_kind(0x11eabc8) == KindEliteEnemy && enemy_marker_kind(0x11eb2f4) == KindEliteEnemy &&
-              enemy_marker_kind(0x11ea8d4) == KindEnemy && enemy_marker_kind(0) == KindEnemy);
+              enemy_marker_kind(0x11ea8d4) == KindEnemy && enemy_marker_kind(0) == KindEnemy &&
+              enemy_marker_kind(0x11ef6ac) == KindChicken);
 
-static bool enemy_alive(BYTE *unit, BYTE *dti) {
+static bool enemy_alive(BYTE *unit, BYTE *dti, bool chicken) { // other wildlife stays off the map
     typedef bool(THISCALL * KnowsFn)(void *, BYTE *);
     BYTE *world = readable((void *)kAIWorld, 4) ? *(BYTE **)kAIWorld : nullptr;
-    return world && !derives_from(dti, kNpcDti) && !derives_from(dti, kAnimalDti) && readable(unit + kHealth, 2) &&
+    return world && !derives_from(dti, kNpcDti) && (chicken || !derives_from(dti, kAnimalDti)) && readable(unit + kHealth, 2) &&
            get<int16_t>(unit, kHealth) > 0 && ((KnowsFn)kAIKnowsUnit)(world, unit);
 }
 // A point 1 m ahead of the unit, projected: its facing is the local +Z axis turned by the rotation quaternion.
@@ -1126,6 +1161,22 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
     BYTE *player = settings.developer || noise || worldMarkers ? local_player(units) : nullptr;
     int stage = player_field(kStageNumber);
     s.stage = stage;
+    s.fixedMap = !noise && player_field(kChapterNumber) == kStageSwamp && get<int>(map, kMapMode) != 0 && get<BYTE>(map, kMapUnavailable) != 0;
+    {
+        static bool lastFixed;
+        if (s.fixedMap != lastFixed) {
+            lastFixed = s.fixedMap;
+            char line[160] = "Full map ended";
+            BYTE *object = get<int>(map, kMapFloor) == 0 ? get<BYTE *>(map, 0x6ec) : nullptr;
+            if (s.fixedMap && readable(object, kFloorBox + 16)) // the layout the markers are placed in, to check against the screen
+                snprintf(line, sizeof line, "Full map: markers fixed to the map (floor 0 offset %d,%d box %d,%d-%d,%d)", get<int>(object, kFloorOffsetX),
+                         get<int>(object, kFloorOffsetY), get<int>(object, kFloorBox), get<int>(object, kFloorBox + 4),
+                         get<int>(object, kFloorBox + 8), get<int>(object, kFloorBox + 12));
+            else if (s.fixedMap)
+                snprintf(line, sizeof line, "Full map: markers fixed to the map");
+            log_line(line);
+        }
+    }
     if (noise) { // the map center is not updated during the noise: put the player at the center
         if (!player)
             return void(InterlockedExchange(&problem, CaptureNoPlayer));
@@ -1163,7 +1214,7 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
             }
             if (derives_from(dti, kEnemyDti)) {
                 MarkerKind kind = enemy_marker_kind((uintptr_t)dti);
-                if ((kind == KindEliteEnemy ? settings.eliteEnemies : settings.enemies) && enemy_alive(unit, dti))
+                if ((kind == KindEliteEnemy ? settings.eliteEnemies : settings.enemies) && enemy_alive(unit, dti, kind == KindChicken))
                     add_marker(map, s, unit, -1, kind);
                 continue;
             }

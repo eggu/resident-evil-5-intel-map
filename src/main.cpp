@@ -15,7 +15,7 @@
 #include "hook_chain.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
-const char *const kVersion = "RE5 Intel Map 1.1.1";
+const char *const kVersion = "RE5 Intel Map 1.2.0";
 static const uintptr_t kRenderer = 0x12345d4;
 static const unsigned kRendererDevice = 0x34;
 
@@ -101,7 +101,12 @@ static unsigned parse_key(const char *name) {
 }
 static MarkerDisplay ini_marker(const char *section, const char *key, MarkerDisplay fallback) {
     unsigned mode = GetPrivateProfileIntA(section, key, fallback, iniPath);
-    return mode <= MarkerBoth ? (MarkerDisplay)mode : fallback;
+    if (mode == 2) // before 3 and 5 existed, 2 was minimap and game view
+        return MarkerBoth;
+    for (MarkerDisplay choice : kMarkerChoices)
+        if (mode == choice)
+            return choice;
+    return fallback;
 }
 static void load_settings() {
     Settings s, d;
@@ -116,6 +121,8 @@ static void load_settings() {
     s.worldRange = ini_float("Map", "WorldRange", d.worldRange, kMinWorldRange, kMaxWorldRange);
     s.markerSize = ini_float("Map", "MarkerSize", d.markerSize, kMinMarker, kMaxMarker);
     s.nameSize = ini_float("Map", "NameSize", d.nameSize, kMinName, kMaxName);
+    s.markerOpacity = ini_float("Map", "MarkerOpacity", d.markerOpacity * 100, kMinOpacity * 100, 100) / 100;
+    s.nameOpacity = ini_float("Map", "NameOpacity", d.nameOpacity * 100, kMinOpacity * 100, 100) / 100;
     s.guiScale = ini_float("Map", "GuiScale", d.guiScale, 0, kMaxGuiScale);
     char language[8];
     GetPrivateProfileStringA("Map", "Language", "en", language, sizeof language, iniPath);
@@ -138,6 +145,8 @@ static void load_settings() {
     s.comboBonus = ini_marker("Categories", "ComboBonus", legacyBonus);
     s.partners = ini_marker("Categories", "ExtraPartner", d.partners);
     s.chapterStats = ini_bool("Map", "ChapterStats", d.chapterStats);
+    s.fullMapMarkers = ini_bool("Map", "FullMapMarkers", d.fullMapMarkers);
+    s.fullMapNames = ini_bool("Map", "FullMapNames", d.fullMapNames);
     s.checkpoints = ini_bool("Areas", "Checkpoint", d.checkpoints);
     s.doors = ini_bool("Areas", "Door", d.doors);
     s.events = ini_bool("Areas", "Event", d.events);
@@ -162,8 +171,8 @@ void save_settings() {
     FILE *f = fopen(temporary, "wb");
     if (!f)
         return log_line("Could not save settings");
-    fprintf(f, "[Map]\nEnabled=%d\nItemNames=%d\nOtherFloorNames=%d\nEdgeArrows=%d\nDuringGpsNoise=%d\nChapterStats=%d\n", s.enabled,
-            s.names, s.otherFloorNames, s.offMap, s.gpsNoise, s.chapterStats);
+    fprintf(f, "[Map]\nEnabled=%d\nItemNames=%d\nOtherFloorNames=%d\nEdgeArrows=%d\nDuringGpsNoise=%d\nChapterStats=%d\nFullMapMarkers=%d\nFullMapNames=%d\n", s.enabled,
+            s.names, s.otherFloorNames, s.offMap, s.gpsNoise, s.chapterStats, s.fullMapMarkers, s.fullMapNames);
     fprintf(f, "; During the GPS UNAVAILABLE noise: cover in percent (0 none, 100 hides it), minimap zoom 1-%g, turn with you\n"
                "NoiseCover=%g\nNoiseZoom=%g\nNoiseRotate=%d\n",
             kMaxNoiseZoom, s.noiseCover * 100, s.noiseZoom, s.noiseRotate);
@@ -171,10 +180,12 @@ void save_settings() {
     fprintf(f, "; Marker size %g-%g, name size %g-%g (pixels at 1080p; larger screens scale them like the HUD)\nMarkerSize=%g\nNameSize=%g\n",
             kMinMarker, kMaxMarker, kMinName, kMaxName,
             s.markerSize, s.nameSize);
+    fprintf(f, "; Marker and name opacity in percent, %g-100\nMarkerOpacity=%g\nNameOpacity=%g\n", kMinOpacity * 100, s.markerOpacity * 100,
+            s.nameOpacity * 100);
     fprintf(f, "; 0 = fit the 1280x720 HUD layout to the screen; otherwise a fixed multiplier\nGuiScale=%g\n", s.guiScale);
     static const char *const languages[] = {"auto", "en", "ko"};
     fprintf(f, "; en (default), ko, or auto (Korean when Windows is Korean)\nLanguage=%s\n", languages[s.language]);
-    fprintf(f, "[Categories]\n; 0 off, 1 minimap only, 2 minimap and in-world\n");
+    fprintf(f, "[Categories]\n; 0 off, 1 minimap only, 3 in-world only, 5 minimap and in-world\n");
     for (int c = 0; c < CategoryCount; c++)
         fprintf(f, "%s=%d\n", categoryNames[c], s.show[c]);
     fprintf(f, "RandomContainer=%d\nEmblem=%d\nScoreStar=%d\nMissingTreasure=%d\nEnemy=%d\nEliteEnemy=%d\nTimeBonus=%d\nComboBonus=%d\nExtraPartner=%d\n",

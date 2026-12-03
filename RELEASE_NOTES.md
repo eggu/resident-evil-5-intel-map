@@ -1,8 +1,14 @@
-# RE5 Intel Map 1.1.1
+# RE5 Intel Map 1.2.0
 
+- New display option **Game view only** for every marker category, and **All markers at once** in **F7 → Map** to set every category together.
+- Marker and name opacity settings.
+- Chapter 3-1 (Swamp): markers stay in place on the full map instead of turning and moving with you, and are drawn smaller there. Names on the full map are hidden by default, and the full-map markers can be turned off.
+- Chickens appear as a white X with the enemy markers.
+- Examine and interaction icons in the game view are drawn about 1 m above the floor.
+- The Map tab is reorganized; options for specific chapters (GPS UNAVAILABLE, the 3-1 full map) have their own section.
 - Fixed a crash that could occur when a match or stage changed.
 
-To update, replace `RE5.AnnotatedMap.asi` in the game folder. Your `RE5.AnnotatedMap.ini` settings can stay.
+To update, replace `RE5.AnnotatedMap.asi` in the game folder. Your `RE5.AnnotatedMap.ini` settings can stay. In the INI, marker categories now use `3` for game view only and `5` for both; `2` from older versions still means both.
 
 # RE5 Intel Map 1.1.0
 
