@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include "imgui.h"
+#include "imgui_internal.h" // the table's own column edges (GetCurrentTable)
 #include "geometry.h"
 #include "map.h"
 #include "map_fade.h"
@@ -852,7 +854,7 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
 static void shape_icon(Category c) {
     ImVec2 at = ImGui::GetCursorScreenPos();
     float h = ImGui::GetFrameHeight();
-    draw_shape(ImGui::GetWindowDrawList(), categoryShapes[c], ImVec2(at.x + h / 2, at.y + h / 2), h * .3f, categoryColors[c]);
+    draw_shape(ImGui::GetWindowDrawList(), categoryShapes[c], ImVec2(at.x + h / 2, at.y + h / 2), h * .34f, categoryColors[c]);
     ImGui::Dummy(ImVec2(h, h));
     ImGui::SameLine();
 }
@@ -868,7 +870,7 @@ static void panel_glyph(ImDrawList *d, ImVec2 p, float r, ImU32 color, const cha
 }
 static void panel_icon(PanelIcon icon) {
     ImVec2 at = ImGui::GetCursorScreenPos();
-    float h = ImGui::GetFrameHeight(), r = h * .3f;
+    float h = ImGui::GetFrameHeight(), r = h * .34f;
     ImVec2 c(at.x + h / 2, at.y + h / 2);
     ImDrawList *d = ImGui::GetWindowDrawList();
     switch (icon) {
@@ -889,11 +891,28 @@ static void panel_icon(PanelIcon icon) {
     ImGui::Dummy(ImVec2(h, h));
     ImGui::SameLine();
 }
-// Settings panel: what the map shows (Map tab) and how the mod runs (Settings tab: language, scale, developer tools).
+// Settings panel (common panel UI guide): Markers | Minimap and game view | Info | Mod tabs.
+// The window sizes itself to its contents, so items get font-relative widths (a fill width would shrink it each frame).
+static float em(float n) { return ImGui::GetFontSize() * n; }
+static bool slider(const char *label, float *v, float lo, float hi, const char *format) { // label above, fixed width
+    ImGui::TextUnformatted(label);
+    ImGui::SetNextItemWidth(em(20));
+    ImGui::PushID(label);
+    bool changed = ImGui::SliderFloat("##v", v, lo, hi, format, ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PopID();
+    return changed;
+}
+static bool percent_slider(const char *label, float &v, float lo) {
+    float percent = v * 100;
+    if (!slider(label, &percent, lo * 100, 100, "%.0f"))
+        return false;
+    v = percent / 100;
+    return true;
+}
 static const char *const *marker_choices() { // in kMarkerChoices order
     static const char *choices[4];
-    choices[0] = T("Off", "끔"), choices[1] = T("Minimap only", "미니맵만");
-    choices[2] = T("Game view only", "실제 위치만"), choices[3] = T("Minimap + game view", "미니맵 + 실제 위치");
+    choices[0] = T("Off", "끔"), choices[1] = T("Minimap", "미니맵");
+    choices[2] = T("Game view", "실제 위치"), choices[3] = T("Both", "둘 다");
     return choices;
 }
 static int choice_index(MarkerDisplay mode) {
@@ -902,238 +921,313 @@ static int choice_index(MarkerDisplay mode) {
             return i;
     return 0;
 }
-static void marker_combo(const char *label, MarkerDisplay &mode) {
-    int selected = choice_index(mode);
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 13);
-    if (ImGui::Combo(label, &selected, marker_choices(), 4))
-        mode = kMarkerChoices[selected];
+// The display value behind each table row: the item categories, then the other groups.
+static MarkerDisplay &group_display(Settings &s, int g) {
+    switch (g) {
+    case GroupMissingTreasure: return s.missingTreasure;
+    case GroupRandomCrate: return s.randomCrates;
+    case GroupEnemy: return s.enemies;
+    case GroupEliteEnemy: return s.eliteEnemies;
+    case GroupEmblem: return s.emblems;
+    case GroupScoreStar: return s.scoreStars;
+    case GroupTimeBonus: return s.timeBonus;
+    case GroupComboBonus: return s.comboBonus;
+    case GroupPartner: return s.partners;
+    case GroupExamine: return s.examine;
+    case GroupDevice: return s.devices;
+    case GroupCoop: return s.coop;
+    default: return s.show[g];
+    }
 }
 static void all_markers_combo(Settings &s) {
-    MarkerDisplay *all[] = {&s.missingTreasure, &s.randomCrates, &s.enemies, &s.eliteEnemies, &s.emblems, &s.scoreStars, &s.timeBonus,
-                            &s.comboBonus, &s.partners, &s.examine, &s.devices, &s.coop};
     const char *const *choices = marker_choices();
     bool same = true;
-    for (MarkerDisplay *m : all)
-        same = same && *m == s.show[0];
-    for (MarkerDisplay m : s.show)
-        same = same && m == s.show[0];
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 13);
-    if (!ImGui::BeginCombo(T("All markers at once", "모든 표식 한 번에"), same ? choices[choice_index(s.show[0])] : T("Mixed", "항목마다 다름")))
+    for (int g = 0; g < GroupCount; g++)
+        same = same && group_display(s, g) == s.show[0];
+    ImGui::TextUnformatted(T("All markers at once", "모든 표식 한꺼번에"));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(em(8));
+    if (!ImGui::BeginCombo("##all", same ? choices[choice_index(s.show[0])] : T("Mixed", "섞임")))
         return;
     for (int i = 0; i < 4; i++)
-        if (ImGui::Selectable(choices[i], same && s.show[0] == kMarkerChoices[i])) {
-            for (MarkerDisplay *m : all)
-                *m = kMarkerChoices[i];
-            for (MarkerDisplay &m : s.show)
-                m = kMarkerChoices[i];
-        }
+        if (ImGui::Selectable(choices[i], same && s.show[0] == kMarkerChoices[i]))
+            for (int g = 0; g < GroupCount; g++)
+                group_display(s, g) = kMarkerChoices[i];
     ImGui::EndCombo();
 }
-static const char *category_label(int c) {
-    return c == CatTreasure ? T("Other treasures", "그 외 보물") : koreanText ? koCategoryNames[c] : categoryNames[c];
-}
-// A group's icon (as in front of its display row) and its name in the per-group table.
-static const char *group_row(int g) {
-    if (g < CategoryCount) {
-        shape_icon((Category)g);
-        return category_label(g);
-    }
-    static const PanelIcon icons[] = {IconRandomCrate, IconRandomCrate, IconEnemy, IconEliteEnemy, IconEmblem, IconScoreStar,
-                                      IconTimeBonus, IconComboBonus, IconPartner, IconExamine, IconInteraction, IconInteraction};
-    if (g == GroupMissingTreasure)
-        shape_icon(CatTreasure);
-    else
-        panel_icon(icons[g - CategoryCount]);
+static const char *group_name(int g) {
+    if (g < CategoryCount)
+        return g == CatTreasure ? T("Other treasures", "그 외 보물") : koreanText ? koCategoryNames[g] : categoryNames[g];
     switch (g) {
     case GroupMissingTreasure: return T("Missing treasures", "없는 보물");
-    case GroupRandomCrate: return T("Random-item containers", "내용이 무작위인 상자");
+    case GroupRandomCrate: return T("Random crates", "무작위 상자");
     case GroupEnemy: return T("Enemies", "적");
     case GroupEliteEnemy: return T("Elite enemies", "강적");
     case GroupEmblem: return T("BSAA emblems", "BSAA 엠블럼");
     case GroupScoreStar: return T("Score stars", "스코어 스타");
-    case GroupTimeBonus: return T("Time bonuses", "시간 보너스");
-    case GroupComboBonus: return T("Combo bonuses", "콤보 보너스");
-    case GroupPartner: return T("Additional AI partners", "추가 AI 파트너");
-    case GroupExamine: return T("Examine spots", "조사 지점");
-    case GroupDevice: return T("Puzzles and devices", "퍼즐과 장치");
-    default: return T("Co-op actions", "협력 동작");
+    case GroupTimeBonus: return T("Time bonuses (T)", "시간 보너스 (T)");
+    case GroupComboBonus: return T("Combo bonuses (C)", "콤보 보너스 (C)");
+    case GroupPartner: return T("AI partners", "AI 파트너");
+    case GroupExamine: return T("Examine spots (?)", "조사 지점 (?)");
+    case GroupDevice: return T("Devices (!)", "장치 (!)");
+    default: return T("Co-op actions (!)", "협력 동작 (!)");
     }
+}
+static void group_icon(int g) { // the marker the minimap draws for this row
+    static const PanelIcon icons[] = {IconRandomCrate, IconRandomCrate, IconEnemy, IconEliteEnemy, IconEmblem, IconScoreStar,
+                                      IconTimeBonus, IconComboBonus, IconPartner, IconExamine, IconInteraction, IconInteraction};
+    if (g < CategoryCount || g == GroupMissingTreasure)
+        shape_icon(g < CategoryCount ? (Category)g : CatTreasure);
+    else
+        panel_icon(icons[g - CategoryCount]);
 }
 static void floor_combo(const char *id, FloorMode &mode) {
     const char *modes[] = {T("Hidden", "숨김"), T("Faded", "흐리게"), T("Shown", "그대로")};
     int selected = mode;
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
+    ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::Combo(id, &selected, modes, 3))
         mode = (FloorMode)selected;
 }
-// Per group: markers on another floor (minimap, game view) and the game-view close-up zoom.
+// Column widths shared by every group's table (and the window's least width): the widest name, else max(header, least).
+enum { kTableColumns = 5 };
+static const char *column_label(int c) {
+    switch (c) {
+    case 0: return T("Marker", "종류");
+    case 1: return T("Shown on", "표시");
+    case 2: return T("Minimap", "미니맵"); // under the shared "Other floor" header (group_table)
+    case 3: return T("Game view", "실제 위치");
+    default: return T("Zoom", "확대");
+    }
+}
+static float column_width(int c) {
+    float h = ImGui::GetFrameHeight();
+    if (c == 0) {
+        float names = 0;
+        for (int g = 0; g < GroupCount; g++)
+            names = fmaxf(names, ImGui::CalcTextSize(group_name(g)).x);
+        return h + ImGui::GetStyle().ItemSpacing.x + names;
+    }
+    const float least[] = {0, em(6.5f), em(5.5f), em(5.5f), h};
+    return fmaxf(ImGui::CalcTextSize(column_label(c)).x, least[c]);
+}
+static float table_width() {
+    float width = 0;
+    for (int c = 0; c < kTableColumns; c++)
+        width += column_width(c) + ImGui::GetStyle().CellPadding.x * 2;
+    return width + kTableColumns; // inner borders
+}
+static void group_rows(Settings &s, const char *title, std::initializer_list<int> groups);
+// One table for every marker row; a titled line across the table starts each group (items, enemies, objects).
 static void group_table(Settings &s) {
-    if (!ImGui::BeginTable("##groups", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg))
+    if (!ImGui::BeginTable("##markers", kTableColumns,
+                           ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoHostExtendX))
         return;
-    ImGui::TableSetupColumn(T("Markers", "표식"));
-    ImGui::TableSetupColumn(T("Other floor: minimap", "다른 층: 미니맵"));
-    ImGui::TableSetupColumn(T("Other floor: game view", "다른 층: 실제 위치"));
-    ImGui::TableSetupColumn(T("Close-up zoom", "가까이 확대"));
+    for (int c = 0; c < kTableColumns; c++) // the "Other floor" header runs on over the next column
+        ImGui::TableSetupColumn(column_label(c), ImGuiTableColumnFlags_WidthFixed | (c == 2 ? ImGuiTableColumnFlags_NoClip : 0),
+                                column_width(c));
+    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+    ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_TableHeaderBg));
+    ImGui::TableSetColumnIndex(2); // "Other floor" centred over its two columns, underlined across both
+    const char *otherFloor = T("Other floor", "다른 층");
+    const ImGuiTable *table = ImGui::GetCurrentTable();
+    ImVec2 at(table->Columns[2].MinX, ImGui::GetCursorScreenPos().y), end(table->Columns[3].MaxX, at.y + ImGui::GetTextLineHeight() + 2);
+    float span = end.x - at.x, textWidth = ImGui::CalcTextSize(otherFloor).x;
+    ImDrawList *d = ImGui::GetWindowDrawList();
+    d->PushClipRect(at, end, false); // past its own column's clip
+    d->AddText(ImVec2(at.x + (span - textWidth) / 2, at.y), ImGui::GetColorU32(ImGuiCol_Text), otherFloor);
+    d->AddLine(ImVec2(at.x, end.y - 1), ImVec2(end.x, end.y - 1), ImGui::GetColorU32(ImGuiCol_Separator));
+    d->PopClipRect();
+    ImGui::Dummy(ImVec2(textWidth, end.y - at.y));
+    if (ImGui::IsMouseHoveringRect(at, end))
+        ImGui::SetTooltip("%s", T("Markers the minimap puts on another floor than yours", "미니맵이 플레이어와 다른 층으로 나누는 곳의 표식"));
     ImGui::TableHeadersRow();
-    for (int g = 0; g < GroupCount; g++) {
+    group_rows(s, T("Items", "아이템"),
+               {CatWeapon, CatAmmo, CatRecovery, CatTreasure, GroupMissingTreasure, CatKey, CatSpecial, CatFile, CatOther, GroupEmblem,
+                GroupScoreStar});
+    group_rows(s, T("Enemies and partners", "적과 파트너"), {GroupEnemy, GroupEliteEnemy, GroupPartner});
+    group_rows(s, T("Objects and interactions", "물체와 상호작용"),
+               {GroupRandomCrate, GroupTimeBonus, GroupComboBonus, GroupExamine, GroupDevice, GroupCoop});
+    ImGui::EndTable();
+}
+static void group_rows(Settings &s, const char *title, std::initializer_list<int> groups) {
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    const ImVec2 pad = ImGui::GetStyle().CellPadding;
+    const ImGuiTable *table = ImGui::GetCurrentTable();
+    ImVec2 at = ImGui::GetCursorScreenPos(), end(table->OuterRect.Max.x - pad.x, at.y + ImGui::GetFrameHeight());
+    float textWidth = ImGui::CalcTextSize(title).x, middle = (at.y + end.y) / 2;
+    ImDrawList *d = ImGui::GetWindowDrawList();
+    ImVec2 rowMin(table->OuterRect.Min.x, at.y - pad.y), rowMax(table->OuterRect.Max.x, end.y + pad.y);
+    d->PushClipRect(rowMin, rowMax, false); // across every column
+    // Window colour, made opaque, over the column borders (drawn beneath); the header colour would read as a taller header.
+    d->AddRectFilled(rowMin, rowMax, ImGui::GetColorU32(ImGuiCol_WindowBg) | IM_COL32_A_MASK);
+    d->AddText(ImVec2(at.x, middle - ImGui::GetTextLineHeight() / 2), ImGui::GetColorU32(ImGuiCol_Text), title);
+    d->AddLine(ImVec2(at.x + textWidth + em(.5f), middle), ImVec2(end.x, middle), ImGui::GetColorU32(ImGuiCol_Separator));
+    d->PopClipRect();
+    ImGui::Dummy(ImVec2(textWidth, end.y - at.y));
+    for (int g : groups) {
         ImGui::PushID(g);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        group_icon(g);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(group_row(g));
+        ImGui::TextUnformatted(group_name(g));
+        if (g < CategoryCount && ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", koreanText ? koCategoryHints[g] : categoryHints[g]);
+        MarkerDisplay &display = group_display(s, g);
         ImGui::TableNextColumn();
-        if (g == GroupPartner) { // partners carry no floor
-            ImGui::TextDisabled("-");
-            ImGui::TableNextColumn();
-            ImGui::TextDisabled("-");
-        } else {
-            floor_combo("##map", s.floorMap[g]);
-            ImGui::TableNextColumn();
-            floor_combo("##world", s.floorWorld[g]);
-        }
+        int selected = choice_index(display);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::Combo("##display", &selected, marker_choices(), 4))
+            display = kMarkerChoices[selected];
+        bool floors = g != GroupPartner; // partners carry no floor
         ImGui::TableNextColumn();
+        ImGui::BeginDisabled(!floors || !on_map(display));
+        floor_combo("##map", s.floorMap[g]);
+        ImGui::EndDisabled();
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled(!in_world(display));
+        ImGui::BeginDisabled(!floors);
+        floor_combo("##world", s.floorWorld[g]);
+        ImGui::EndDisabled();
+        ImGui::TableNextColumn();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight()) / 2); // centred
         ImGui::Checkbox("##zoom", &s.zoom[g]);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", T("Grow the game-view marker when close", "가까울 때 실제 위치 표식 확대"));
+        ImGui::PopID();
+    }
+}
+static void markers_tab(Settings &s) {
+    ImGui::Checkbox(T("Item names", "아이템 이름"), &s.names);
+    ImGui::SameLine(em(14));
+    ImGui::Checkbox(T("Names of faded markers", "흐린 표식 이름"), &s.otherFloorNames);
+    const char *highlights[] = {T("Off", "끔"), T("Never obtained", "한 번도 얻지 못한 종류"),
+                                T("Not held (achievement)", "미보유 (도전 과제)")};
+    int highlight = s.newTreasures;
+    panel_icon(IconPinkName);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("Treasure names in pink", "분홍색 보물 이름"));
+    ImGui::SameLine();
+    float widest = 0;
+    for (const char *h : highlights)
+        widest = fmaxf(widest, ImGui::CalcTextSize(h).x);
+    ImGui::SetNextItemWidth(widest + ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2); // text and arrow
+    if (ImGui::Combo("##pink", &highlight, highlights, 3))
+        s.newTreasures = (TreasureHighlight)highlight;
+    all_markers_combo(s);
+    group_table(s);
+}
+// Marker and name size and opacity, minimap and game view side by side.
+static void style_cell(const char *id, float &v, float lo, float hi, const char *format, bool percent) {
+    ImGui::TableNextColumn();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    float shown = percent ? v * 100 : v;
+    if (ImGui::SliderFloat(id, &shown, percent ? lo * 100 : lo, percent ? 100 : hi, format, ImGuiSliderFlags_AlwaysClamp))
+        v = percent ? shown / 100 : shown;
+}
+static void style_table(Settings &s) {
+    if (!ImGui::BeginTable("##style", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV))
+        return;
+    const char *rows[] = {T("Marker size (px)", "표식 크기 (px)"), T("Name size (px)", "이름 크기 (px)"),
+                          T("Marker opacity (%)", "표식 불투명도 (%)"), T("Name opacity (%)", "이름 불투명도 (%)")};
+    float names = 0;
+    for (const char *row : rows)
+        names = fmaxf(names, ImGui::CalcTextSize(row).x);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, names);
+    ImGui::TableSetupColumn(T("Minimap", "미니맵"), ImGuiTableColumnFlags_WidthFixed, em(9));
+    ImGui::TableSetupColumn(T("Game view", "실제 위치"), ImGuiTableColumnFlags_WidthFixed, em(9));
+    ImGui::TableHeadersRow();
+    float *mapValues[] = {&s.markerSize, &s.nameSize, &s.markerOpacity, &s.nameOpacity};
+    float *worldValues[] = {&s.worldMarkerSize, &s.worldNameSize, &s.worldMarkerOpacity, &s.worldNameOpacity};
+    const float lo[] = {kMinMarker, kMinName, kMinOpacity, kMinOpacity}, hi[] = {kMaxMarker, kMaxName, 1, 1};
+    for (int i = 0; i < 4; i++) {
+        ImGui::PushID(i);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(rows[i]);
+        style_cell("##map", *mapValues[i], lo[i], hi[i], "%.0f", i >= 2);
+        style_cell("##world", *worldValues[i], lo[i], hi[i], "%.0f", i >= 2);
         ImGui::PopID();
     }
     ImGui::EndTable();
 }
-static void size_sliders(float &markerSize, float &nameSize, float &markerOpacity, float &nameOpacity) {
-    ImGui::SliderFloat(T("Marker size", "표식 크기"), &markerSize, kMinMarker, kMaxMarker, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
-                       ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderFloat(T("Name size", "이름 크기"), &nameSize, kMinName, kMaxName, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
-                       ImGuiSliderFlags_AlwaysClamp);
-    float opacity[2] = {markerOpacity * 100, nameOpacity * 100};
-    if (ImGui::SliderFloat(T("Marker opacity", "표식 불투명도"), &opacity[0], kMinOpacity * 100, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-        markerOpacity = opacity[0] / 100;
-    if (ImGui::SliderFloat(T("Name opacity", "이름 불투명도"), &opacity[1], kMinOpacity * 100, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-        nameOpacity = opacity[1] / 100;
-}
-static void markers_section(Settings &s) {
-    for (int c = 0; c < CategoryCount; c++) {
-        shape_icon((Category)c);
-        marker_combo(category_label(c), s.show[c]);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", koreanText ? koCategoryHints[c] : categoryHints[c]);
-        if (c == CatTreasure) {
-            shape_icon(CatTreasure);
-            marker_combo(T("Missing treasures", "없는 보물"), s.missingTreasure);
-        }
-    }
-    panel_icon(IconRandomCrate);
-    marker_combo(T("Random-item containers", "내용이 무작위인 상자"), s.randomCrates);
-    panel_icon(IconEnemy);
-    marker_combo(T("Enemies (red X)", "적 (빨간 X)"), s.enemies);
-    panel_icon(IconEliteEnemy);
-    marker_combo(T("Elite enemies (red circled X)", "강적 (빨간 원 안의 X)"), s.eliteEnemies);
-    panel_icon(IconEmblem);
-    marker_combo(T("BSAA emblems", "BSAA 엠블럼"), s.emblems);
-    panel_icon(IconScoreStar);
-    marker_combo(T("Score stars", "스코어 스타"), s.scoreStars);
-    panel_icon(IconTimeBonus);
-    marker_combo(T("Time bonuses (green T)", "시간 보너스 (초록 T)"), s.timeBonus);
-    panel_icon(IconComboBonus);
-    marker_combo(T("Combo bonuses (yellow C)", "콤보 보너스 (노란 C)"), s.comboBonus);
-    panel_icon(IconPartner);
-    marker_combo(T("Additional AI partners (pink arrows)", "추가 AI 파트너 (분홍 화살표)"), s.partners);
-    const char *highlights[] = {T("Off", "끔"), T("Never obtained", "한 번도 얻지 못한 종류"),
-                                T("Not held now (achievement)", "지금 갖고 있지 않은 종류 (도전 과제)")};
-    int highlight = s.newTreasures;
-    panel_icon(IconPinkName);
-    if (ImGui::Combo(T("Treasure names in pink", "분홍색 보물 이름"), &highlight, highlights, 3))
-        s.newTreasures = (TreasureHighlight)highlight;
-    ImGui::SeparatorText(T("Interactions", "상호작용"));
-    panel_icon(IconExamine);
-    marker_combo(T("Examine spots (white ?)", "조사 지점 (흰 ?)"), s.examine);
-    panel_icon(IconInteraction);
-    marker_combo(T("Puzzles and devices (orange !)", "퍼즐과 장치 (주황 !)"), s.devices);
-    panel_icon(IconInteraction);
-    marker_combo(T("Co-op actions (orange !)", "협력 동작 (주황 !)"), s.coop);
-    ImGui::Spacing();
-    ImGui::Checkbox(T("Item names", "아이템 이름"), &s.names);
-}
 static void minimap_section(Settings &s) {
-    ImGui::PushID("minimap"); // its slider labels repeat in the game-view section
-    size_sliders(s.markerSize, s.nameSize, s.markerOpacity, s.nameOpacity);
     panel_icon(IconEdgeArrow);
     ImGui::Checkbox(T("Arrows at the edge for items outside the minimap", "미니맵 밖 아이템은 가장자리 화살표"), &s.offMap);
-    ImGui::Checkbox(T("Chapter stats under the minimap (Mercenaries: team kills, score and rank)",
-                      "미니맵 아래 챕터 기록 (용병 모드: 팀 처치 수·점수·랭크)"),
-                    &s.chapterStats);
-    ImGui::BeginDisabled(!s.chapterStats);
-    ImGui::Indent();
-    const char *parts[StatCount] = {T("Time", "시간"), T("Accuracy", "명중률"), T("Kills", "처치"), T("Deaths", "사망"), T("Rank", "랭크")};
-    for (int i = 0; i < StatCount; i++) {
-        if (i)
-            ImGui::SameLine();
-        ImGui::Checkbox(parts[i], &s.stat[i]);
-    }
-    ImGui::Unindent();
-    ImGui::EndDisabled();
-    ImGui::PopID();
 }
 static void world_section(Settings &s) {
     ImGui::PushID("world");
-    size_sliders(s.worldMarkerSize, s.worldNameSize, s.worldMarkerOpacity, s.worldNameOpacity);
-    ImGui::SliderFloat(T("Range", "표시 거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::Checkbox(T("Also while the minimap is hidden (only while the chapter clock runs)",
-                      "미니맵을 끈 동안에도 표시 (챕터 시간이 흐르는 동안만)"),
-                    &s.worldWithoutMap);
-    ImGui::SeparatorText(T("Close-up zoom", "가까이 확대"));
-    ImGui::SliderFloat(T("Zoom from", "확대 시작 거리"), &s.zoomDistance, kMinZoomDistance, kMaxZoomDistance, "%.0f m",
-                       ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderFloat(T("Zoom at most", "최대 확대"), &s.zoomMax, kMinZoomMax, kMaxZoomMax, "x%.1f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::TextDisabled("%s", T("Pick the markers to zoom in the Per-marker settings table.", "확대할 표식은 표식별 설정 표에서 고릅니다."));
-    ImGui::TextDisabled("%s", T("Game-view markers can be seen through walls.", "실제 위치 표식은 벽 너머에서도 보입니다."));
+    slider(T("Range, through walls (m)", "표시 거리, 벽 너머 포함 (m)"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f");
+    ImGui::Checkbox(T("Also while the minimap is hidden", "미니맵을 끈 동안에도 표시"), &s.worldWithoutMap);
+    ImGui::TextDisabled("%s", T("Only while the chapter clock runs.", "챕터 시간이 흐르는 동안만 보입니다."));
+    ImGui::SeparatorText(T("Close-up zoom", "가까울 때 확대"));
+    slider(T("Zoom from (m)", "확대 시작 거리 (m)"), &s.zoomDistance, kMinZoomDistance, kMaxZoomDistance, "%.0f");
+    slider(T("Zoom at most (at 0 m)", "최대 확대 (0m에서)"), &s.zoomMax, kMinZoomMax, kMaxZoomMax, "x%.1f");
+    ImGui::TextDisabled("%s", T("Pick the markers in the Zoom column of the Markers tab.", "확대할 종류는 표식 탭의 \"확대\" 칸에서 고릅니다."));
     ImGui::PopID();
 }
 static void chapter_section(Settings &s) {
     panel_icon(IconPlayerArrow);
-    ImGui::Checkbox(T("Keep markers while the minimap shows GPS UNAVAILABLE (you: green arrow)",
-                      "미니맵이 GPS UNAVAILABLE일 때도 표식 유지 (내 위치와 방향은 초록 화살표)"),
-                    &s.gpsNoise);
-    if (s.gpsNoise) {
-        ImGui::Indent();
-        ImGui::Checkbox(T("Turn the minimap with you during the noise (facing up)", "잡음 중 미니맵을 캐릭터 방향으로 회전 (정면이 위)"),
-                        &s.noiseRotate);
-        ImGui::SliderFloat(T("Minimap zoom during the noise", "잡음 중 미니맵 확대"), &s.noiseZoom, 1, kMaxNoiseZoom, "x%.1f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        float cover = s.noiseCover * 100;
-        if (ImGui::SliderFloat(T("Cover over the GPS UNAVAILABLE noise", "GPS UNAVAILABLE 잡음 가림"), &cover, 0, 100, "%.0f%%",
-                               ImGuiSliderFlags_AlwaysClamp))
-            s.noiseCover = cover / 100;
-        ImGui::Unindent();
-    }
+    ImGui::Checkbox(T("Keep markers while the minimap shows GPS UNAVAILABLE", "미니맵이 GPS UNAVAILABLE일 때도 표식 유지"), &s.gpsNoise);
+    ImGui::BeginDisabled(!s.gpsNoise);
+    ImGui::Indent();
+    ImGui::TextDisabled("%s", T("You: green arrow", "내 위치와 방향: 초록 화살표"));
+    ImGui::Checkbox(T("Turn the minimap with you (facing up)", "미니맵을 캐릭터 방향으로 회전 (정면이 위)"), &s.noiseRotate);
+    slider(T("Minimap zoom during the noise", "잡음 중 미니맵 확대"), &s.noiseZoom, 1, kMaxNoiseZoom, "x%.1f");
+    percent_slider(T("Cover over the noise (%)", "잡음 가림 (%)"), s.noiseCover, 0);
+    ImGui::Unindent();
+    ImGui::EndDisabled();
     ImGui::Checkbox(T("Markers on the 3-1 full map (smaller there)", "3-1 전체 지도에 표식 표시 (작게 표시)"), &s.fullMapMarkers);
-    if (s.fullMapMarkers) {
-        ImGui::Indent();
-        ImGui::Checkbox(T("Names on the 3-1 full map", "3-1 전체 지도에서 이름 표시"), &s.fullMapNames);
-        ImGui::Unindent();
-    }
+    ImGui::BeginDisabled(!s.fullMapMarkers);
+    ImGui::Indent();
+    ImGui::Checkbox(T("Names on the 3-1 full map", "3-1 전체 지도에서 이름 표시"), &s.fullMapNames);
+    ImGui::Unindent();
+    ImGui::EndDisabled();
 }
-static void map_tab(Settings &s) {
-    ImGui::Checkbox(T("Show markers", "표식 표시"), &s.enabled);
-    all_markers_combo(s);
-    if (ImGui::CollapsingHeader(T("Markers", "표식 종류"), ImGuiTreeNodeFlags_DefaultOpen))
-        markers_section(s);
-    if (ImGui::CollapsingHeader(T("Minimap", "미니맵 표시")))
-        minimap_section(s);
-    if (ImGui::CollapsingHeader(T("Game view", "실제 위치 표시")))
-        world_section(s);
-    if (ImGui::CollapsingHeader(T("Per-marker settings: other floors, close-up zoom", "표식별 설정: 다른 층, 가까이 확대"))) {
-        ImGui::Checkbox(T("Names of faded markers on another floor", "다른 층의 흐린 표식 이름"), &s.otherFloorNames);
-        group_table(s);
-    }
-    if (ImGui::CollapsingHeader(T("Chapter-specific", "특정 챕터 전용")))
-        chapter_section(s);
+static void display_tab(Settings &s) {
+    slider(T("HUD scale (0 = auto)", "HUD 배율 (0 = 자동)"), &s.guiScale, 0, kMaxGuiScale, "%.2f");
+    ImGui::SeparatorText(T("Markers and names", "표식과 이름"));
+    style_table(s);
+    ImGui::SeparatorText(T("Minimap", "미니맵"));
+    minimap_section(s);
+    ImGui::SeparatorText(T("Game view", "실제 위치"));
+    world_section(s);
+    ImGui::SeparatorText(T("Chapter-specific", "특정 챕터 전용"));
+    chapter_section(s);
 }
-static void settings_tab(Settings &s) {
-    const char *languages[] = {T("Auto (Windows language)", "자동 (Windows 언어)"), "English", "한국어"};
+static void info_tab(Settings &s) {
+    ImGui::Checkbox(T("Chapter stats under the minimap", "미니맵 아래 챕터 기록"), &s.chapterStats);
+    ImGui::BeginDisabled(!s.chapterStats);
+    ImGui::Indent();
+    const char *parts[StatCount] = {T("Time", "시간"), T("Accuracy", "명중률"), T("Kills", "처치"), T("Deaths", "사망"), T("Rank", "랭크")};
+    for (int i = 0; i < StatCount; i++)
+        ImGui::Checkbox(parts[i], &s.stat[i]);
+    ImGui::TextDisabled("%s", T("Mercenaries: team kills and rank as above, score always.", "용병 모드: 팀 처치와 랭크는 위 설정대로, 점수는 항상."));
+    ImGui::Unindent();
+    ImGui::EndDisabled();
+}
+static void mod_tab(Settings &s) {
+    ImGui::SeparatorText(T("Language", "언어"));
     int language = s.language;
-    if (ImGui::Combo(T("Language", "언어"), &language, languages, 3))
-        s.language = (Language)language;
-    if (korean_wanted(s) && !korean_font())
-        ImGui::TextDisabled("No Korean font in the Windows Fonts folder: texts stay English.");
-    ImGui::SliderFloat(T("HUD scale (0 = auto)", "HUD 배율 (0 = 자동)"), &s.guiScale, 0, kMaxGuiScale, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::RadioButton("English", &language, LanguageEnglish);
+    ImGui::SameLine();
+    if (korean_font()) {
+        if (!koreanText) // the default font has no Hangul
+            ImGui::PushFont(korean_font());
+        ImGui::RadioButton("한국어", &language, LanguageKorean);
+        if (!koreanText)
+            ImGui::PopFont();
+    } else
+        ImGui::TextDisabled("(no Korean font)");
+    ImGui::SameLine();
+    ImGui::RadioButton(T("Windows language", "Windows 언어"), &language, LanguageAuto);
+    s.language = (Language)language;
+    ImGui::SeparatorText(T("Hotkey", "단축키"));
+    ImGui::Text(T("Open/close this panel: %s", "설정 창 열기/닫기: %s"), panel_key_name());
+    ImGui::TextDisabled("%s", T("Change it with PanelKey in the INI.", "INI의 PanelKey로 바꿉니다."));
     ImGui::SeparatorText(T("Developer", "개발자"));
     ImGui::Checkbox(T("Developer overlay", "개발자 정보"), &s.developer);
     ImGui::Checkbox(T("Diagnostic log (record changes)", "진단 로그 (기록 변화)"), &s.diagnosticLog);
@@ -1145,15 +1239,26 @@ static void panel_ui() {
     const Settings before = current();
     Settings s = before;
     bool open = true;
-    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImGui::GetMainViewport()->WorkSize);
+    // At least as wide as the marker tables, so switching tabs keeps the width and the title.
+    float least = table_width() + ImGui::GetStyle().WindowPadding.x * 2;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(least, 0), ImGui::GetMainViewport()->WorkSize);
     if (ImGui::Begin(T("RE5 Intel Map###map-panel", "RE5 정보 지도###map-panel"), &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Checkbox(T("Show markers", "표식 켜기"), &s.enabled);
         if (ImGui::BeginTabBar("##tabs")) {
-            if (ImGui::BeginTabItem(T("Map", "지도"))) {
-                map_tab(s);
+            if (ImGui::BeginTabItem(T("Markers", "표식"))) {
+                markers_tab(s);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem(T("Settings", "설정"))) {
-                settings_tab(s);
+            if (ImGui::BeginTabItem(T("Minimap and game view", "미니맵과 실제 위치"))) {
+                display_tab(s);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem(T("Info", "정보"))) {
+                info_tab(s);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem(T("Mod", "모드"))) {
+                mod_tab(s);
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -1170,7 +1275,7 @@ static void panel_ui() {
             save_settings();
             unsaved = false;
         }
-        ImGui::Text(T("%s: open / close panel", "%s: 패널 열기·닫기"), panel_key_name());
+        ImGui::Text(T("%s closes", "%s로 닫기"), panel_key_name());
     }
     ImGui::End();
     if (!open)

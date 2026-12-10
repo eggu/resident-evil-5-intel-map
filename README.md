@@ -67,7 +67,7 @@ Exit the game and delete `RE5.AnnotatedMap.asi`, `RE5.AnnotatedMap.ini` and `RE5
 ## Settings (`RE5.AnnotatedMap.ini`)
 
 Edit the INI only while the game is closed.
-In the Map tab, marker categories use `0` for off, `1` for minimap only, `3` for the game view only, and `5` for both the minimap and the game view (`2` from older versions also means both). "All markers at once" sets every category together. Game-view markers can be seen through walls.
+In the Markers tab, marker categories use `0` for off, `1` for minimap only, `3` for the game view only, and `5` for both the minimap and the game view (`2` from older versions also means both). "All markers at once" sets every category together. Game-view markers can be seen through walls.
 
 | Key | Default | Description |
 |---|---|---|
