@@ -64,3 +64,14 @@ inline float label_x(float markerX, float gap, float width, float left, float ri
         return rightX;
     return leftX >= left ? leftX : rightX;
 }
+
+// Game-view close-up: 1 at `from` meters and beyond, rising linearly to `most` at 0 m.
+inline float zoom_scale(float meters, float from, float most) {
+    return meters >= from || from <= 0 ? 1 : 1 + (most - 1) * (1 - meters / from);
+}
+// A marker on another floor than the player: hidden, faded, or shown like this floor's (INI 0, 1, 2).
+enum FloorMode : uint8_t { FloorHidden, FloorFaded, FloorShown };
+// Alpha a marker is drawn with: 0xff on this floor, otherwise by its floor mode (0 = not drawn).
+inline unsigned floor_alpha(bool otherFloor, FloorMode mode, unsigned faded) {
+    return !otherFloor || mode == FloorShown ? 0xff : mode == FloorFaded ? faded : 0;
+}

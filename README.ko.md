@@ -81,18 +81,25 @@ INI를 직접 편집할 때는 게임을 종료한 상태에서 하세요.
 | `NoiseRotate` | `1` | "GPS UNAVAILABLE"일 때 미니맵을 캐릭터 방향으로 회전(정면이 위) |
 | `WorldRange` | `30` | 화면 속 표식 거리(미터, 5–200) |
 | `ChapterStats` | `1` | 미니맵 아래 챕터 시간·명중률·처치·사망과 랭크(용병 모드: 팀 처치 수·점수·랭크) |
+| `[ChapterStats]` | `1` | 그 줄의 항목별 표시: `Time`, `Accuracy`, `Kills`, `Deaths`, `Rank`(`0`이면 숨김) |
 | `FullMapMarkers` | `1` | 3-1 전체 지도(보트 탑승 중 포함)에 표식 표시. 전체 지도의 표식은 작게 그림 |
 | `FullMapNames` | `0` | 3-1 전체 지도에서 이름 표시 |
 | `MarkerSize` | `4` | 표식 크기(1080p 기준 픽셀, 2–20) |
 | `NameSize` | `14` | 이름 크기(1080p 기준 픽셀, 8–36) |
-| `MarkerOpacity` | `100` | 미니맵과 게임 화면 표식의 불투명도(퍼센트, 10–100) |
-| `NameOpacity` | `100` | 이름의 불투명도(퍼센트, 10–100) |
+| `MarkerOpacity` | `100` | 미니맵 표식의 불투명도(퍼센트, 10–100) |
+| `NameOpacity` | `100` | 미니맵 이름의 불투명도(퍼센트, 10–100) |
+| `WorldMarkerSize`, `WorldNameSize` | `4`, `14` | 게임 화면 표식과 이름의 크기(키가 없으면 `MarkerSize`, `NameSize` 값) |
+| `WorldMarkerOpacity`, `WorldNameOpacity` | `100` | 게임 화면 표식과 이름의 불투명도(키가 없으면 미니맵 값) |
+| `WorldWithoutMinimap` | `0` | 미니맵을 끈 동안에도 게임 화면 표식 표시. 챕터 시간이 흐르는 동안에만 나타남 |
+| `ZoomDistance`, `ZoomMax` | `5`, `3` | 가까이 확대: 이 거리(미터, 1–30)부터 게임 화면 표식이 커져 0 m에서 이 배율(1–5)이 됨 |
 | `Language` | `en` | `en`, `ko`, `auto`(Windows 언어). 한국어는 Windows에 한글 글꼴이 있어야 함 |
 | `GuiScale` | `0` | `0`이면 화면 크기에 맞춤. 표식 위치가 미니맵과 어긋날 때만 바꾸세요 |
 | 아이템 분류 | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other`. 내용물이 정해진 상자는 해당 아이템 분류를 따릅니다 |
 | 기타 표식 분류 | `1` | `RandomContainer`, `Enemy`, `EliteEnemy`, `TimeBonus`, `ComboBonus`, `ExtraPartner` |
 | 수집 표식 | `5` | `Emblem`, `ScoreStar`, `MissingTreasure`. 없는 보물은 `NewTreasures`의 수집 기준을 따릅니다(강조가 꺼져 있으면 한 번도 얻지 못한 종류) |
 | `[Areas]` 표식 분류 | `1` | `Examine`, `Device`, `Coop` |
+| `[OtherFloorMap]`, `[OtherFloorWorld]` | `1`, `2` | 다른 층 표식을 위 분류 키별로 미니맵과 게임 화면에서 `0` 숨김, `1` 흐리게, `2` 그대로 표시 |
+| `[Zoom]` | `0` | `1`이면 그 분류의 게임 화면 표식이 가까울수록 커짐(위 분류 키별) |
 | `NewTreasures` | `2` | 보물 이름을 분홍색으로 표시합니다. `0` 끔, `1` 한 번도 얻지 못한 종류, `2` 현재 갖고 있지 않은 종류 |
 | `PanelKey` | `F7` | 설정 화면 키(`F1`–`F24`, 글자·숫자 하나). 변경 후 재실행 |
 

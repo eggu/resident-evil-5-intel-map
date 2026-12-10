@@ -5,6 +5,7 @@
 #include <d3d9.h>
 #include <cstdint>
 #include <cstring>
+#include "geometry.h"
 #include "items.h"
 
 #define THISCALL __attribute__((thiscall))
@@ -19,7 +20,31 @@ static const MarkerDisplay kMarkerChoices[] = {MarkerOff, MarkerMap, MarkerWorld
 inline bool on_map(MarkerDisplay m) { return m == MarkerMap || m == MarkerBoth; }
 inline bool in_world(MarkerDisplay m) { return m == MarkerBoth || m == MarkerWorld; }
 enum TreasureHighlight { TreasuresOff, TreasuresNeverObtained, TreasuresNotHeld };
+// Every marker group with its own display setting: the item categories, then the others. Indexes the per-group
+// other-floor and close-up settings; the INI keys are those of [Categories] and [Areas].
+enum Group { GroupMissingTreasure = CategoryCount, GroupRandomCrate, GroupEnemy, GroupEliteEnemy, GroupEmblem, GroupScoreStar,
+             GroupTimeBonus, GroupComboBonus, GroupPartner, GroupExamine, GroupDevice, GroupCoop, GroupCount };
+static const char *const groupKeys[GroupCount] = {"Weapon", "Ammo", "Recovery", "Treasure", "Key", "Special", "File", "Other",
+                                                  "MissingTreasure", "RandomContainer", "Enemy", "EliteEnemy", "Emblem", "ScoreStar",
+                                                  "TimeBonus", "ComboBonus", "ExtraPartner", "Examine", "Device", "Coop"};
+// Parts of the chapter stats line under the minimap ([ChapterStats]); Mercenaries uses Kills and Rank.
+enum StatPart { StatTime, StatAccuracy, StatKills, StatDeaths, StatRank, StatCount };
+static const char *const statKeys[StatCount] = {"Time", "Accuracy", "Kills", "Deaths", "Rank"};
 struct Settings {
+    Settings() {
+        for (int g = 0; g < GroupCount; g++)
+            floorMap[g] = FloorFaded, floorWorld[g] = FloorShown, zoom[g] = false;
+        for (bool &part : stat)
+            part = true;
+    }
+    // Other floors: minimap faded and game view shown, as before these settings. zoom: the game-view marker grows close up.
+    FloorMode floorMap[GroupCount], floorWorld[GroupCount];
+    bool zoom[GroupCount];
+    float zoomDistance = 5, zoomMax = 3; // meters where the growth starts; size multiplier at 0 m
+    float worldMarkerSize = 4, worldNameSize = 14, worldMarkerOpacity = 1, worldNameOpacity = 1; // game view
+    bool stat[StatCount];
+    // Game-view markers while the minimap is hidden (captured from the map update, only while the chapter clock runs).
+    bool worldWithoutMap = false;
     bool enabled = true, names = true, offMap = true, developer = false;
     bool diagnosticLog = false; // log record changes and vanished items (finding where the game keeps treasure records)
     bool checkpoints = false, doors = false, events = false; // scenario area quads (developer settings)
@@ -54,6 +79,7 @@ struct Settings {
 static const float kMinMarker = 2, kMaxMarker = 20, kMinName = 8, kMaxName = 36, kMaxGuiScale = 10, kMinOpacity = .1f;
 static const float kMinWorldRange = 5, kMaxWorldRange = 200; // meters
 static const float kMaxNoiseZoom = 4;
+static const float kMinZoomDistance = 1, kMaxZoomDistance = 30, kMinZoomMax = 1, kMaxZoomMax = 5;
 Settings current();
 void set_settings(const Settings &s);
 void save_settings();
@@ -89,6 +115,7 @@ struct Snapshot {
     float left, top, right, bottom, layoutScale, zoom, rotation; // minimap rectangle in 1280x720 HUD units
     int floor, units, markerCount, playerCount, setItemCount, hiddenCount, objectCount, idCount, areaCount, scenario, unavailable;
     float captureMs; // game-thread cost of building this snapshot
+    bool mapHidden;           // captured from the map update with the minimap hidden: game-view markers only
     bool fixedMap;            // 3-1 full map: the background is fixed and only the native arrow moves (game.cpp fixed_map_state)
     bool noise;               // GPS UNAVAILABLE: markers are relative to the player
     float originX, originY;   // subtracted from minimap offsets (the player's offset while noise is shown)
@@ -139,6 +166,23 @@ inline MarkerDisplay marker_display(const Settings &s, const Snapshot &snapshot,
     case KindCrate: break;
     }
     return treasure_is_missing(snapshot, s, m.id) ? s.missingTreasure : s.show[item_category(m.id)];
+}
+
+inline Group marker_group(const Settings &s, const Snapshot &snapshot, const Marker &m) {
+    switch (m.kind) {
+    case KindRandomCrate: return GroupRandomCrate;
+    case KindEmblem: return GroupEmblem;
+    case KindScoreStar: return GroupScoreStar;
+    case KindPuzzle: return GroupDevice;
+    case KindCoop: return GroupCoop;
+    case KindTimeBonus: return GroupTimeBonus;
+    case KindEnemy:
+    case KindChicken: return GroupEnemy;
+    case KindEliteEnemy: return GroupEliteEnemy;
+    case KindItem: if (m.id == kComboBonus) return GroupComboBonus; break;
+    case KindCrate: break;
+    }
+    return treasure_is_missing(snapshot, s, m.id) ? GroupMissingTreasure : (Group)item_category(m.id);
 }
 
 void read_snapshot(Snapshot &out);

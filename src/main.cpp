@@ -108,6 +108,10 @@ static MarkerDisplay ini_marker(const char *section, const char *key, MarkerDisp
             return choice;
     return fallback;
 }
+static FloorMode ini_floor(const char *section, const char *key, FloorMode fallback) {
+    unsigned mode = GetPrivateProfileIntA(section, key, fallback, iniPath);
+    return mode <= FloorShown ? (FloorMode)mode : fallback;
+}
 static void load_settings() {
     Settings s, d;
     s.enabled = ini_bool("Map", "Enabled", d.enabled);
@@ -153,6 +157,21 @@ static void load_settings() {
     s.examine = ini_marker("Areas", "Examine", d.examine);
     s.devices = ini_marker("Areas", "Device", d.devices);
     s.coop = ini_marker("Areas", "Coop", s.devices);
+    // Game-view size and opacity: an INI from before these keys keeps the shared minimap values.
+    s.worldMarkerSize = ini_float("Map", "WorldMarkerSize", s.markerSize, kMinMarker, kMaxMarker);
+    s.worldNameSize = ini_float("Map", "WorldNameSize", s.nameSize, kMinName, kMaxName);
+    s.worldMarkerOpacity = ini_float("Map", "WorldMarkerOpacity", s.markerOpacity * 100, kMinOpacity * 100, 100) / 100;
+    s.worldNameOpacity = ini_float("Map", "WorldNameOpacity", s.nameOpacity * 100, kMinOpacity * 100, 100) / 100;
+    s.worldWithoutMap = ini_bool("Map", "WorldWithoutMinimap", d.worldWithoutMap);
+    s.zoomDistance = ini_float("Map", "ZoomDistance", d.zoomDistance, kMinZoomDistance, kMaxZoomDistance);
+    s.zoomMax = ini_float("Map", "ZoomMax", d.zoomMax, kMinZoomMax, kMaxZoomMax);
+    for (int g = 0; g < GroupCount; g++) {
+        s.floorMap[g] = ini_floor("OtherFloorMap", groupKeys[g], d.floorMap[g]);
+        s.floorWorld[g] = ini_floor("OtherFloorWorld", groupKeys[g], d.floorWorld[g]);
+        s.zoom[g] = ini_bool("Zoom", groupKeys[g], d.zoom[g]);
+    }
+    for (int i = 0; i < StatCount; i++)
+        s.stat[i] = ini_bool("ChapterStats", statKeys[i], d.stat[i]);
     s.developer = ini_bool("Debug", "DeveloperMode", d.developer);
     s.diagnosticLog = ini_bool("Debug", "DiagnosticLog", d.diagnosticLog);
     set_settings(s);
@@ -182,6 +201,15 @@ void save_settings() {
             s.markerSize, s.nameSize);
     fprintf(f, "; Marker and name opacity in percent, %g-100\nMarkerOpacity=%g\nNameOpacity=%g\n", kMinOpacity * 100, s.markerOpacity * 100,
             s.nameOpacity * 100);
+    fprintf(f, "; Game view: marker size %g-%g, name size %g-%g, opacity in percent %g-100\nWorldMarkerSize=%g\nWorldNameSize=%g\n"
+               "WorldMarkerOpacity=%g\nWorldNameOpacity=%g\n",
+            kMinMarker, kMaxMarker, kMinName, kMaxName, kMinOpacity * 100, s.worldMarkerSize, s.worldNameSize, s.worldMarkerOpacity * 100,
+            s.worldNameOpacity * 100);
+    fprintf(f, "; 1: game-view markers also while the minimap is hidden (only while the chapter clock runs)\nWorldWithoutMinimap=%d\n",
+            s.worldWithoutMap);
+    fprintf(f, "; Close-up zoom ([Zoom]): game-view markers grow from ZoomDistance meters (%g-%g) to ZoomMax times (%g-%g) at 0 m\n"
+               "ZoomDistance=%g\nZoomMax=%g\n",
+            kMinZoomDistance, kMaxZoomDistance, kMinZoomMax, kMaxZoomMax, s.zoomDistance, s.zoomMax);
     fprintf(f, "; 0 = fit the 1280x720 HUD layout to the screen; otherwise a fixed multiplier\nGuiScale=%g\n", s.guiScale);
     static const char *const languages[] = {"auto", "en", "ko"};
     fprintf(f, "; en (default), ko, or auto (Korean when Windows is Korean)\nLanguage=%s\n", languages[s.language]);
@@ -192,6 +220,19 @@ void save_settings() {
             s.randomCrates, s.emblems, s.scoreStars, s.missingTreasure, s.enemies, s.eliteEnemies, s.timeBonus, s.comboBonus, s.partners);
     fprintf(f, "; 0 off, 1 never obtained, 2 not held now\nNewTreasures=%d\n[Areas]\nCheckpoint=%d\nDoor=%d\nEvent=%d\nExamine=%d\nDevice=%d\nCoop=%d\n",
             s.newTreasures, s.checkpoints, s.doors, s.events, s.examine, s.devices, s.coop);
+    fprintf(f, "[ChapterStats]\n; parts of the line under the minimap (Map ChapterStats=1): 1 shown, 0 hidden\n");
+    for (int i = 0; i < StatCount; i++)
+        fprintf(f, "%s=%d\n", statKeys[i], s.stat[i]);
+    fprintf(f, "[Zoom]\n; 1: the game-view marker grows when close (ZoomDistance, ZoomMax)\n");
+    for (int g = 0; g < GroupCount; g++)
+        fprintf(f, "%s=%d\n", groupKeys[g], s.zoom[g]);
+    const char *floorSections[] = {"OtherFloorMap", "OtherFloorWorld"};
+    for (int k = 0; k < 2; k++) {
+        fprintf(f, "[%s]\n; markers on another floor, %s: 0 hidden, 1 faded, 2 shown\n", floorSections[k], k ? "game view" : "minimap");
+        for (int g = 0; g < GroupCount; g++)
+            if (g != GroupPartner) // partners carry no floor
+                fprintf(f, "%s=%d\n", groupKeys[g], k ? s.floorWorld[g] : s.floorMap[g]);
+    }
     fprintf(f, "[Keys]\nPanelKey=%s\n[Debug]\nDeveloperMode=%d\nDiagnosticLog=%d\n", panelKeyName, s.developer, s.diagnosticLog);
     bool okay = !ferror(f);
     if (fclose(f))

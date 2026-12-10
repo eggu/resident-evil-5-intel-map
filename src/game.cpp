@@ -475,6 +475,10 @@ static bool full_map_point(BYTE *map, float wx, float wz, float &x, float &y) {
 }
 static void project_xz(BYTE *map, const Snapshot &s, float wx, float wz, float &x, float &y) {
     float dx = 0, dy = 0;
+    if (s.mapHidden) { // no minimap to place on, and its projection is not called in a state it was never seen in
+        x = y = 0;
+        return;
+    }
     if (s.fixedMap && full_map_point(map, wx, wz, dx, dy)) {
         x = (s.left + s.right) / 2 + dx * s.layoutScale;
         y = (s.top + s.bottom) / 2 + dy * s.layoutScale;
@@ -1140,12 +1144,28 @@ static int count_map_objects(BYTE *map) {
         count += seen[i] && now - when[i] <= 1000;
     return count;
 }
+// With the minimap hidden there is no draw to tell gameplay from a cutscene, menu or loading screen, so the hidden
+// capture is kept only while the chapter clock (mTempChap play time counting) runs. ponytail: assumed to stop in
+// those states, not yet checked in game; the log line shows when it switches.
+static bool hidden_capture_wanted(const Snapshot &s) {
+    const Snapshot::ChapterStats &own = s.stats[s.ownStats];
+    bool wanted = s.localPlayer >= 0 && own.valid && own.timing;
+    static int logged = -1;
+    if (logged != (int)wanted) {
+        logged = wanted;
+        log_line(wanted ? "Minimap hidden: game-view markers shown (chapter clock running)"
+                        : "Minimap hidden: game-view markers off (chapter clock stopped)");
+    }
+    return wanted;
+}
 static volatile LONG problem; // why the last capture stopped, for the developer overlay
 int capture_problem() { return problem; }
-static void capture(BYTE *map, const Settings &settings, bool noise) {
+// mapHidden: the minimap is not shown, so only the game-view markers are wanted (Settings::worldWithoutMap).
+static void capture(BYTE *map, const Settings &settings, bool noise, bool mapHidden) {
     static Snapshot s; // game thread only
     memset(&s, 0, sizeof s);
-    if (!map_viewport(map, s))
+    s.mapHidden = mapHidden;
+    if (!mapHidden && !map_viewport(map, s))
         return void(InterlockedExchange(&problem, CaptureNoViewport));
     s.map = map;
     s.unavailable = get<BYTE>(map, kMapUnavailable);
@@ -1161,7 +1181,7 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
     BYTE *player = settings.developer || noise || worldMarkers ? local_player(units) : nullptr;
     int stage = player_field(kStageNumber);
     s.stage = stage;
-    s.fixedMap = !noise && player_field(kChapterNumber) == kStageSwamp && get<int>(map, kMapMode) != 0 && get<BYTE>(map, kMapUnavailable) != 0;
+    s.fixedMap = !noise && !mapHidden && player_field(kChapterNumber) == kStageSwamp && get<int>(map, kMapMode) != 0 && get<BYTE>(map, kMapUnavailable) != 0;
     {
         static bool lastFixed;
         if (s.fixedMap != lastFixed) {
@@ -1337,15 +1357,17 @@ static void capture(BYTE *map, const Settings &settings, bool noise) {
     read_mercenaries(map, s, settings.partners);
     if (settings.diagnosticLog)
         record_diagnostics();
+    if (mapHidden && !hidden_capture_wanted(s))
+        return;
     AcquireSRWLockExclusive(&snapshotLock);
     s.captureSequence = snapshot.captureSequence + 1;
     snapshot = s;
     ReleaseSRWLockExclusive(&snapshotLock);
 }
-static void timed_capture(BYTE *map, const Settings &settings, bool noise) {
+static void timed_capture(BYTE *map, const Settings &settings, bool noise, bool hidden = false) {
     LARGE_INTEGER start, end, frequency;
     QueryPerformanceCounter(&start);
-    capture(map, settings, noise);
+    capture(map, settings, noise, hidden);
     QueryPerformanceCounter(&end);
     QueryPerformanceFrequency(&frequency);
     AcquireSRWLockExclusive(&snapshotLock);
@@ -1364,13 +1386,33 @@ static void THISCALL map_draw_detour(BYTE *map) {
     if (settings.enabled)
         timed_capture(map, settings, false);
 }
-// Normal frames are captured by the draw hook; the update only matters while the noise hides the map.
+// One log line per change of the map state the update leaves, to tell a minimap hidden by the player from a HUD hidden
+// by the game (cutscene, menu, loading) in a user's log. ponytail: not yet seen in game which fields differ.
+static void log_map_state(BYTE *map) {
+    static int last[4] = {-1, -1, -1, -1};
+    int now[4] = {get<BYTE>(map, kMapShown), get<BYTE>(map, kMapNoise), get<int>(map, kMapMode), get<BYTE>(map, kMapUnavailable)};
+    if (!memcmp(now, last, sizeof now))
+        return;
+    memcpy(last, now, sizeof now);
+    char line[96];
+    snprintf(line, sizeof line, "Map update: shown %d noise %d mode(+0x19b4) %d flag(+0x19b8) %d", now[0], now[1], now[2], now[3]);
+    log_line(line);
+}
+// Normal frames are captured by the draw hook. The update captures while the noise hides the map, and (when asked)
+// while the minimap is not shown at all, for the game-view markers.
 static void THISCALL map_update_detour(BYTE *map) {
     originalMapUpdate(map);
-    if ((photo_hud_state() & 2u) || !get<BYTE>(map, kMapShown) || !get<BYTE>(map, kMapNoise))
+    if (photo_hud_state() & 2u)
         return;
     Settings settings = current();
-    if (settings.enabled && settings.gpsNoise)
+    if (settings.enabled && (settings.developer || settings.worldWithoutMap))
+        log_map_state(map);
+    if (!get<BYTE>(map, kMapShown)) {
+        if (settings.enabled && settings.worldWithoutMap && settings.show_world())
+            timed_capture(map, settings, false, true);
+        return;
+    }
+    if (get<BYTE>(map, kMapNoise) && settings.enabled && settings.gpsNoise)
         timed_capture(map, settings, true);
 }
 bool install_map_hook() {

@@ -81,18 +81,25 @@ In the Map tab, marker categories use `0` for off, `1` for minimap only, `3` for
 | `NoiseRotate` | `1` | Turn the minimap with you while "GPS UNAVAILABLE" is shown (facing up) |
 | `WorldRange` | `30` | Range of the on-screen markers (meters, 5–200) |
 | `ChapterStats` | `1` | Chapter time, accuracy, kills, deaths and rank under the minimap (The Mercenaries: team kills, score and rank) |
+| `[ChapterStats]` | `1` | Each part of that line: `Time`, `Accuracy`, `Kills`, `Deaths`, `Rank` (`0` hides it) |
 | `FullMapMarkers` | `1` | Show markers on the 3-1 full map, which is also shown while riding the boat. Markers there are drawn smaller |
 | `FullMapNames` | `0` | Show names on the 3-1 full map |
 | `MarkerSize` | `4` | Marker size (pixels at 1080p, 2–20) |
 | `NameSize` | `14` | Name size (pixels at 1080p, 8–36) |
-| `MarkerOpacity` | `100` | Opacity of the markers on the minimap and in the game view, in percent (10–100) |
-| `NameOpacity` | `100` | Opacity of the names, in percent (10–100) |
+| `MarkerOpacity` | `100` | Opacity of the minimap markers, in percent (10–100) |
+| `NameOpacity` | `100` | Opacity of the minimap names, in percent (10–100) |
+| `WorldMarkerSize`, `WorldNameSize` | `4`, `14` | Size of the game-view markers and names (missing keys use `MarkerSize` and `NameSize`) |
+| `WorldMarkerOpacity`, `WorldNameOpacity` | `100` | Opacity of the game-view markers and names (missing keys use the minimap values) |
+| `WorldWithoutMinimap` | `0` | Show game-view markers while the minimap is hidden. They appear only while the chapter clock runs |
+| `ZoomDistance`, `ZoomMax` | `5`, `3` | Close-up zoom: game-view markers grow from this distance (meters, 1–30) up to this many times (1–5) at 0 m |
 | `Language` | `en` | `en`, `ko`, or `auto` (Windows language). Korean needs a Hangul font in Windows |
 | `GuiScale` | `0` | `0` fits the screen. Change it only if markers do not line up with the minimap |
 | Item categories | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other`. A container with fixed contents follows its item category |
 | Other marker categories | `1` | `RandomContainer`, `Enemy`, `EliteEnemy`, `TimeBonus`, `ComboBonus`, `ExtraPartner` |
 | Collection markers | `5` | `Emblem`, `ScoreStar`, `MissingTreasure`. Missing treasures follow the collection rule selected under `NewTreasures` (never obtained when highlighting is off) |
 | `[Areas]` marker categories | `1` | `Examine`, `Device`, `Coop` |
+| `[OtherFloorMap]`, `[OtherFloorWorld]` | `1`, `2` | Markers on another floor, per category key above, on the minimap and in the game view: `0` hidden, `1` faded, `2` shown |
+| `[Zoom]` | `0` | `1` makes that category's game-view marker grow when close (per category key above) |
 | `NewTreasures` | `2` | Treasure names in pink. `0` off, `1` kinds never obtained, `2` kinds not held now |
 | `PanelKey` | `F7` | Settings panel key (`F1`–`F24`, a letter or a digit). Restart after changing |
 

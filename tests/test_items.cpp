@@ -15,6 +15,10 @@ static void put_floor(unsigned char *table, int index, int id, float base) {
 }
 
 int main() {
+    assert(near(zoom_scale(10, 5, 3), 1) && near(zoom_scale(5, 5, 3), 1) && near(zoom_scale(0, 5, 3), 3));
+    assert(near(zoom_scale(2.5f, 5, 3), 2) && near(zoom_scale(1, 0, 3), 1));
+    assert(floor_alpha(false, FloorHidden, 0x60) == 0xff && floor_alpha(true, FloorHidden, 0x60) == 0);
+    assert(floor_alpha(true, FloorFaded, 0x60) == 0x60 && floor_alpha(true, FloorShown, 0x60) == 0xff);
     MapFade fade;
     assert(fade.update(1000, false) == 0);
     assert(fade.update(1100, true) == 0);

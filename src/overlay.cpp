@@ -384,14 +384,47 @@ static float banded_text(ImDrawList *d, ImVec2 at, float size, ImU32 color, cons
     name_drawn(d, from);
     return extent.x;
 }
-// Examine spots, devices and co-op points sit on the floor; their game-view icons are drawn this high (cm) above it.
-static const float kActionLift = 90;
+// Game-view icons sit at the middle of their object. Only positions are read, no sizes: a pickup, emblem or bonus is
+// small, so its position is its middle; a chicken's middle is about 20 cm up; anything else stands on its position
+// (enemies, partners, crates, devices, co-op points, examine areas) and is drawn 1 m up.
+static const float kSmallLift = 0, kChickenLift = 20, kDefaultLift = 100; // cm
+static float world_lift(MarkerKind kind) {
+    switch (kind) {
+    case KindItem:
+    case KindEmblem:
+    case KindScoreStar:
+    case KindTimeBonus:
+        return kSmallLift;
+    case KindChicken:
+        return kChickenLift;
+    default:
+        return kDefaultLift;
+    }
+}
+// Marker radius in the game view: settings.markerSize is the game-view size here, grown close up for zoomed groups.
+static float world_radius(const Settings &settings, int group, float meters) {
+    float r = settings.markerSize * 1.4f;
+    return settings.zoom[group] ? r * zoom_scale(meters, settings.zoomDistance, settings.zoomMax) : r;
+}
+// Fades what was drawn since `from` for a marker on another floor (alpha from floor_alpha).
+static void floor_fade(ImDrawList *d, int from, unsigned alpha) { fade_vertices(d, from, d->VtxBuffer.Size, alpha / 255.f); }
+static void draw_world_label(ImDrawList *d, const Snapshot &s, const Settings &settings, const FontTexture &font, const Marker &m,
+                             ImVec2 p, float r, float meters);
 static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &settings, const FontTexture &font, const Marker &m) {
     ImVec2 p;
-    float meters, lift = m.kind == KindPuzzle || m.kind == KindCoop ? kActionLift : 0;
-    if (!in_world(marker_display(settings, s, m)) || !world_screen_point(s, settings, m.wx, m.wy + lift, m.wz, p, meters))
+    float meters, lift = world_lift(m.kind);
+    Group group = marker_group(settings, s, m);
+    unsigned alpha = floor_alpha(m.otherFloor, settings.floorWorld[group], kOtherFloorAlpha);
+    if (!alpha || !in_world(marker_display(settings, s, m)) || !world_screen_point(s, settings, m.wx, m.wy + lift, m.wz, p, meters))
         return;
-    float r = settings.markerSize * 1.4f;
+    Marker shown = m; // names follow OtherFloorNames only while the marker is faded
+    shown.otherFloor = m.otherFloor && settings.floorWorld[group] == FloorFaded;
+    int from = d->VtxBuffer.Size;
+    draw_world_label(d, s, settings, font, shown, p, world_radius(settings, group, meters), meters);
+    floor_fade(d, from, alpha);
+}
+static void draw_world_label(ImDrawList *d, const Snapshot &s, const Settings &settings, const FontTexture &font, const Marker &m,
+                             ImVec2 p, float r, float meters) {
     ImU32 color = 0xffffffff;
     const char *label = nullptr;
     char emblem[24];
@@ -448,7 +481,7 @@ static void draw_world_marker(ImDrawList *d, const Snapshot &s, const Settings &
         }
         break;
     }
-    if (!settings.names)
+    if (!settings.names || (m.otherFloor && !settings.otherFloorNames))
         return;
     float textX = p.x + r + 4, nameY = p.y - settings.nameSize / 2;
     if (label)
@@ -470,18 +503,23 @@ static void draw_world(const Snapshot &s, const Settings &settings, const FontTe
     for (int i = 0; i < s.areaCount; i++) {
         const Area &a = s.areas[i];
         MarkerDisplay mode = a.kind == AreaExamine ? settings.examine : a.kind == AreaDevice ? settings.devices : MarkerOff;
+        Group group = a.kind == AreaExamine ? GroupExamine : GroupDevice;
+        unsigned alpha = in_world(mode) ? floor_alpha(a.otherFloor, settings.floorWorld[group], kOtherFloorAlpha) : 0;
         ImVec2 p;
         float meters;
-        if (in_world(mode) && world_screen_point(s, settings, a.wx, a.wy + kActionLift, a.wz, p, meters))
-            draw_action_icon(d, p, settings.markerSize * 1.4f, areaColors[a.kind], a.kind == AreaExamine ? "?" : "!");
+        if (!alpha || !world_screen_point(s, settings, a.wx, a.wy + kDefaultLift, a.wz, p, meters))
+            continue;
+        int from = d->VtxBuffer.Size;
+        draw_action_icon(d, p, world_radius(settings, group, meters), areaColors[a.kind], a.kind == AreaExamine ? "?" : "!");
+        floor_fade(d, from, alpha);
     }
     if (in_world(settings.partners))
         for (int i = 0; i < s.extraPartnerCount; i++) {
             const float *w = s.extraPartners[i].world;
             ImVec2 p;
             float meters;
-            if (world_screen_point(s, settings, w[0], w[1], w[2], p, meters))
-                draw_partner_arrow(d, p, ImVec2(p.x, p.y - 1), settings.markerSize * 1.7f, kPartnerColor);
+            if (world_screen_point(s, settings, w[0], w[1] + kDefaultLift, w[2], p, meters))
+                draw_partner_arrow(d, p, ImVec2(p.x, p.y - 1), world_radius(settings, GroupPartner, meters) * 1.7f / 1.4f, kPartnerColor);
         }
     float u, v;
     if (settings.developer && project_view(s.viewProj, s.playerWorld[0], s.playerWorld[1], s.playerWorld[2], u, v)) {
@@ -521,22 +559,35 @@ static void draw_emblem_count(ImDrawList *d, const Snapshot &s, ImVec2 a, ImVec2
     fill_star(d, ImVec2(at.x - 10 * textScale, at.y + size.y / 2), 5 * textScale, color);
     add_text(d, at, textColor, text);
 }
-// The Mercenaries, under the minimap at its right edge (the emblem line is on the left): score, its rank and what the next rank needs (the game's own table).
-static void draw_mercenaries(ImDrawList *d, const Snapshot &s, float right, float y) {
-    static const char *const ranks[] = {"SS", "S", "A", "B", "C", "D"};
-    char text[96];
-    if (s.merce.next >= 0)
-        snprintf(text, sizeof text, T("Kills %d   Score %d   Rank %s   %s at %d", "처치 %d   점수 %d   랭크 %s   %s까지 %d"),
-                 s.merce.kills, s.merce.score, ranks[s.merce.rank], ranks[s.merce.rank - 1], s.merce.next);
-    else
-        snprintf(text, sizeof text, T("Kills %d   Score %d   Rank %s", "처치 %d   점수 %d   랭크 %s"),
-                 s.merce.kills, s.merce.score, ranks[s.merce.rank]);
+// One part of a stats line, three spaces after the previous one.
+static void append_part(char *text, size_t size, const char *part) {
+    size_t used = strlen(text);
+    snprintf(text + used, size - used, "%s%s", used ? "   " : "", part);
+}
+// A stats line under the minimap, right-aligned; nothing when every part is switched off.
+static void draw_stats_line(ImDrawList *d, const char *text, float right, float y, ImU32 color) {
+    if (!*text)
+        return;
     ImVec2 size = text_size(text), at(right - size.x, y);
     d->AddRectFilled(ImVec2(at.x - 3, at.y - 2), ImVec2(at.x + size.x + 3, at.y + size.y + 2), 0xa0000000, 3);
-    add_text(d, at, 0xff80e0ff, text);
+    add_text(d, at, color, text);
+}
+// The Mercenaries, under the minimap at its right edge (the emblem line is on the left): score, its rank and what the next rank needs (the game's own table).
+static void draw_mercenaries(ImDrawList *d, const Snapshot &s, const Settings &settings, float right, float y) {
+    static const char *const ranks[] = {"SS", "S", "A", "B", "C", "D"};
+    char text[128] = "", part[64];
+    if (settings.stat[StatKills])
+        snprintf(part, sizeof part, T("Kills %d", "처치 %d"), s.merce.kills), append_part(text, sizeof text, part);
+    snprintf(part, sizeof part, T("Score %d", "점수 %d"), s.merce.score), append_part(text, sizeof text, part);
+    if (settings.stat[StatRank]) {
+        snprintf(part, sizeof part, T("Rank %s", "랭크 %s"), ranks[s.merce.rank]), append_part(text, sizeof text, part);
+        if (s.merce.next >= 0)
+            snprintf(part, sizeof part, T("%s at %d", "%s까지 %d"), ranks[s.merce.rank - 1], s.merce.next), append_part(text, sizeof text, part);
+    }
+    draw_stats_line(d, text, right, y, 0xff80e0ff);
 }
 // Under the minimap at its right edge (the emblem line is on the left): the chapter so far, from the game's own count for the results screen.
-static void draw_chapter_stats(ImDrawList *d, const Snapshot &s, float right, float y) {
+static void draw_chapter_stats(ImDrawList *d, const Snapshot &s, const Settings &settings, float right, float y) {
     if (s.localPlayer < 0 || s.localPlayer > 1 || !s.stats[s.ownStats].valid)
         return;
     const Snapshot::ChapterStats &c = s.stats[s.ownStats];
@@ -552,15 +603,19 @@ static void draw_chapter_stats(ImDrawList *d, const Snapshot &s, float right, fl
     else
         snprintf(accuracy, sizeof accuracy, "--");
     static const char *const ranks[] = {"S", "A", "B", "C"};
-    if (s.rankValid && story_stage(s.stage)) // the table is for the story chapters
-        snprintf(text, sizeof text, T("Time %s   Accuracy %s   Kills %d   Deaths %d   Rank %s", "시간 %s   명중률 %s   처치 %d   사망 %d   랭크 %s"),
-                 time, accuracy, c.kills, c.deaths, ranks[s.rank]);
-    else
-        snprintf(text, sizeof text, T("Time %s   Accuracy %s   Kills %d   Deaths %d", "시간 %s   명중률 %s   처치 %d   사망 %d"), time,
-                 accuracy, c.kills, c.deaths);
-    ImVec2 size = text_size(text), at(right - size.x, y);
-    d->AddRectFilled(ImVec2(at.x - 3, at.y - 2), ImVec2(at.x + size.x + 3, at.y + size.y + 2), 0xa0000000, 3);
-    add_text(d, at, 0xffe0e0e0, text);
+    char part[48];
+    text[0] = 0;
+    if (settings.stat[StatTime])
+        snprintf(part, sizeof part, T("Time %s", "시간 %s"), time), append_part(text, sizeof text, part);
+    if (settings.stat[StatAccuracy])
+        snprintf(part, sizeof part, T("Accuracy %s", "명중률 %s"), accuracy), append_part(text, sizeof text, part);
+    if (settings.stat[StatKills])
+        snprintf(part, sizeof part, T("Kills %d", "처치 %d"), c.kills), append_part(text, sizeof text, part);
+    if (settings.stat[StatDeaths])
+        snprintf(part, sizeof part, T("Deaths %d", "사망 %d"), c.deaths), append_part(text, sizeof text, part);
+    if (settings.stat[StatRank] && s.rankValid && story_stage(s.stage)) // the table is for the story chapters
+        snprintf(part, sizeof part, T("Rank %s", "랭크 %s"), ranks[s.rank]), append_part(text, sizeof text, part);
+    draw_stats_line(d, text, right, y, 0xffe0e0e0);
 }
 
 // ---- Scenario areas ----
@@ -570,8 +625,15 @@ static void draw_areas(ImDrawList *draw, const Snapshot &s, const Settings &sett
         const Area &area = s.areas[i];
         if ((area.kind == AreaExamine && !on_map(settings.examine)) || (area.kind == AreaDevice && !on_map(settings.devices)))
             continue;
+        bool icon = area.kind == AreaExamine || area.kind == AreaDevice, otherFloor = area.otherFloor;
+        if (icon) {
+            FloorMode floor = settings.floorMap[area.kind == AreaExamine ? GroupExamine : GroupDevice];
+            if (!floor_alpha(otherFloor, floor, 1))
+                continue;
+            otherFloor = otherFloor && floor == FloorFaded;
+        }
         ImU32 color = areaColors[area.kind];
-        if (area.otherFloor)
+        if (otherFloor)
             color = with_alpha(color, kOtherFloorAlpha);
         ImVec2 quad[4];
         float cx = 0, cy = 0;
@@ -579,7 +641,7 @@ static void draw_areas(ImDrawList *draw, const Snapshot &s, const Settings &sett
             quad[k] = h.at(area.x[k], area.y[k]);
             cx += quad[k].x / 4, cy += quad[k].y / 4;
         }
-        if (area.kind == AreaExamine || area.kind == AreaDevice) { // small boxes: an icon at the center
+        if (icon) { // small boxes: an icon at the center
             draw_action_icon(draw, ImVec2(cx, cy), settings.markerSize, color, area.kind == AreaExamine ? "?" : "!");
         } else {
             draw->AddConvexPolyFilled(quad, 4, with_alpha(color, area.otherFloor ? 0x18 : 0x40));
@@ -657,6 +719,18 @@ static void draw_puzzle(ImDrawList *d, const FontTexture &font, const Marker &m,
     }
 }
 
+// ---- Game view: its own size and opacity, scaled with the HUD like the minimap's ----
+static void draw_world_pass(const Snapshot &s, const Settings &base, const FontTexture &font) {
+    textScale = ui_scale(base, hud_transform(base));
+    Settings settings = base;
+    settings.markerSize = base.worldMarkerSize * textScale;
+    settings.nameSize = base.worldNameSize * textScale;
+    ImDrawList *draw = ImGui::GetBackgroundDrawList();
+    int faded = begin_fade(draw, base.worldNameOpacity);
+    draw_world(s, settings, font);
+    end_fade(draw, faded, base.worldMarkerOpacity);
+}
+
 // ---- Minimap ----
 static void draw_map(const Snapshot &s, const Settings &base, const FontTexture &font) {
     Hud h = hud_transform(base);
@@ -674,17 +748,14 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
         }
     }
     ImDrawList *draw = ImGui::GetBackgroundDrawList();
-    int faded = begin_fade(draw, settings.nameOpacity);
-    draw_world(s, settings, font);
-    end_fade(draw, faded, settings.markerOpacity);
     if (settings.developer)
         draw->AddRect(a, b, 0xff00ff00);
     if (s.stage / 100 == 7 ? settings.scoreStars : settings.emblems) // outside the clip: one line under the minimap, emblems on the left, rank on the right
         draw_emblem_count(draw, s, a, b);
     if (settings.chapterStats && s.merce.valid)
-        draw_mercenaries(draw, s, b.x, b.y + 4);
+        draw_mercenaries(draw, s, settings, b.x, b.y + 4);
     else if (settings.chapterStats && (story_stage(s.stage) || s.stage / 100 == 7 || s.stage / 100 == 8))
-        draw_chapter_stats(draw, s, b.x, b.y + 4);
+        draw_chapter_stats(draw, s, settings, b.x, b.y + 4);
     if (s.noise && settings.noiseCover > 0) // dim the game's GPS UNAVAILABLE noise and text under the markers
         draw->AddRectFilled(a, b, IM_COL32(0, 0, 0, (int)(settings.noiseCover * 255 + .5f)));
     if (s.fixedMap) { // 3-1 full map: the whole swamp in one view, so the markers and names inside it are smaller
@@ -694,16 +765,19 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
         settings.names = settings.names && settings.fullMapNames;
     }
     draw->PushClipRect(a, b, true);
-    const bool hideAnnotations = s.fixedMap && !settings.fullMapMarkers; // the player arrow below and the in-world markers above stay
-    faded = begin_fade(draw, settings.nameOpacity);
+    const bool hideAnnotations = s.fixedMap && !settings.fullMapMarkers; // the player arrow below and the game-view markers stay
+    int faded = begin_fade(draw, settings.nameOpacity);
     if (!hideAnnotations)
         draw_areas(draw, s, settings, h, a, b);
     float r = settings.markerSize;
     for (int pass = 0; pass < 2; pass++) // other floors first, so the current floor stays on top
         for (int i = 0; !hideAnnotations && i < s.markerCount; i++) {
-            const Marker &m = s.markers[i];
-            if (m.otherFloor != (pass == 0) || !on_map(marker_display(settings, s, m)))
+            const Marker &raw = s.markers[i];
+            FloorMode floor = settings.floorMap[marker_group(settings, s, raw)];
+            if (raw.otherFloor != (pass == 0) || !on_map(marker_display(settings, s, raw)) || !floor_alpha(raw.otherFloor, floor, 1))
                 continue;
+            Marker m = raw; // shown like this floor's when its group shows other floors in full
+            m.otherFloor = raw.otherFloor && floor == FloorFaded;
             if (m.kind == KindEnemy || m.kind == KindEliteEnemy || m.kind == KindChicken) {
                 draw_enemy(draw, m, settings, h, a, b);
                 continue;
@@ -855,14 +929,89 @@ static void all_markers_combo(Settings &s) {
         }
     ImGui::EndCombo();
 }
-static void map_tab(Settings &s) {
-    ImGui::Checkbox(T("Show markers", "표식 표시"), &s.enabled);
-    all_markers_combo(s);
-    ImGui::SeparatorText(T("Categories", "분류"));
+static const char *category_label(int c) {
+    return c == CatTreasure ? T("Other treasures", "그 외 보물") : koreanText ? koCategoryNames[c] : categoryNames[c];
+}
+// A group's icon (as in front of its display row) and its name in the per-group table.
+static const char *group_row(int g) {
+    if (g < CategoryCount) {
+        shape_icon((Category)g);
+        return category_label(g);
+    }
+    static const PanelIcon icons[] = {IconRandomCrate, IconRandomCrate, IconEnemy, IconEliteEnemy, IconEmblem, IconScoreStar,
+                                      IconTimeBonus, IconComboBonus, IconPartner, IconExamine, IconInteraction, IconInteraction};
+    if (g == GroupMissingTreasure)
+        shape_icon(CatTreasure);
+    else
+        panel_icon(icons[g - CategoryCount]);
+    switch (g) {
+    case GroupMissingTreasure: return T("Missing treasures", "없는 보물");
+    case GroupRandomCrate: return T("Random-item containers", "내용이 무작위인 상자");
+    case GroupEnemy: return T("Enemies", "적");
+    case GroupEliteEnemy: return T("Elite enemies", "강적");
+    case GroupEmblem: return T("BSAA emblems", "BSAA 엠블럼");
+    case GroupScoreStar: return T("Score stars", "스코어 스타");
+    case GroupTimeBonus: return T("Time bonuses", "시간 보너스");
+    case GroupComboBonus: return T("Combo bonuses", "콤보 보너스");
+    case GroupPartner: return T("Additional AI partners", "추가 AI 파트너");
+    case GroupExamine: return T("Examine spots", "조사 지점");
+    case GroupDevice: return T("Puzzles and devices", "퍼즐과 장치");
+    default: return T("Co-op actions", "협력 동작");
+    }
+}
+static void floor_combo(const char *id, FloorMode &mode) {
+    const char *modes[] = {T("Hidden", "숨김"), T("Faded", "흐리게"), T("Shown", "그대로")};
+    int selected = mode;
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
+    if (ImGui::Combo(id, &selected, modes, 3))
+        mode = (FloorMode)selected;
+}
+// Per group: markers on another floor (minimap, game view) and the game-view close-up zoom.
+static void group_table(Settings &s) {
+    if (!ImGui::BeginTable("##groups", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg))
+        return;
+    ImGui::TableSetupColumn(T("Markers", "표식"));
+    ImGui::TableSetupColumn(T("Other floor: minimap", "다른 층: 미니맵"));
+    ImGui::TableSetupColumn(T("Other floor: game view", "다른 층: 실제 위치"));
+    ImGui::TableSetupColumn(T("Close-up zoom", "가까이 확대"));
+    ImGui::TableHeadersRow();
+    for (int g = 0; g < GroupCount; g++) {
+        ImGui::PushID(g);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(group_row(g));
+        ImGui::TableNextColumn();
+        if (g == GroupPartner) { // partners carry no floor
+            ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("-");
+        } else {
+            floor_combo("##map", s.floorMap[g]);
+            ImGui::TableNextColumn();
+            floor_combo("##world", s.floorWorld[g]);
+        }
+        ImGui::TableNextColumn();
+        ImGui::Checkbox("##zoom", &s.zoom[g]);
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+static void size_sliders(float &markerSize, float &nameSize, float &markerOpacity, float &nameOpacity) {
+    ImGui::SliderFloat(T("Marker size", "표식 크기"), &markerSize, kMinMarker, kMaxMarker, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat(T("Name size", "이름 크기"), &nameSize, kMinName, kMaxName, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
+                       ImGuiSliderFlags_AlwaysClamp);
+    float opacity[2] = {markerOpacity * 100, nameOpacity * 100};
+    if (ImGui::SliderFloat(T("Marker opacity", "표식 불투명도"), &opacity[0], kMinOpacity * 100, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+        markerOpacity = opacity[0] / 100;
+    if (ImGui::SliderFloat(T("Name opacity", "이름 불투명도"), &opacity[1], kMinOpacity * 100, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+        nameOpacity = opacity[1] / 100;
+}
+static void markers_section(Settings &s) {
     for (int c = 0; c < CategoryCount; c++) {
         shape_icon((Category)c);
-        const char *label = c == CatTreasure ? T("Other treasures", "그 외 보물") : koreanText ? koCategoryNames[c] : categoryNames[c];
-        marker_combo(label, s.show[c]);
+        marker_combo(category_label(c), s.show[c]);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", koreanText ? koCategoryHints[c] : categoryHints[c]);
         if (c == CatTreasure) {
@@ -899,28 +1048,45 @@ static void map_tab(Settings &s) {
     marker_combo(T("Puzzles and devices (orange !)", "퍼즐과 장치 (주황 !)"), s.devices);
     panel_icon(IconInteraction);
     marker_combo(T("Co-op actions (orange !)", "협력 동작 (주황 !)"), s.coop);
-    ImGui::SeparatorText(T("Display", "표시"));
+    ImGui::Spacing();
     ImGui::Checkbox(T("Item names", "아이템 이름"), &s.names);
-    ImGui::Checkbox(T("Names of faded markers on another floor", "다른 층의 흐린 표식 이름"), &s.otherFloorNames);
+}
+static void minimap_section(Settings &s) {
+    ImGui::PushID("minimap"); // its slider labels repeat in the game-view section
+    size_sliders(s.markerSize, s.nameSize, s.markerOpacity, s.nameOpacity);
     panel_icon(IconEdgeArrow);
     ImGui::Checkbox(T("Arrows at the edge for items outside the minimap", "미니맵 밖 아이템은 가장자리 화살표"), &s.offMap);
     ImGui::Checkbox(T("Chapter stats under the minimap (Mercenaries: team kills, score and rank)",
                       "미니맵 아래 챕터 기록 (용병 모드: 팀 처치 수·점수·랭크)"),
                     &s.chapterStats);
-    ImGui::SliderFloat(T("Game-view marker range", "실제 위치 표식 거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m",
+    ImGui::BeginDisabled(!s.chapterStats);
+    ImGui::Indent();
+    const char *parts[StatCount] = {T("Time", "시간"), T("Accuracy", "명중률"), T("Kills", "처치"), T("Deaths", "사망"), T("Rank", "랭크")};
+    for (int i = 0; i < StatCount; i++) {
+        if (i)
+            ImGui::SameLine();
+        ImGui::Checkbox(parts[i], &s.stat[i]);
+    }
+    ImGui::Unindent();
+    ImGui::EndDisabled();
+    ImGui::PopID();
+}
+static void world_section(Settings &s) {
+    ImGui::PushID("world");
+    size_sliders(s.worldMarkerSize, s.worldNameSize, s.worldMarkerOpacity, s.worldNameOpacity);
+    ImGui::SliderFloat(T("Range", "표시 거리"), &s.worldRange, kMinWorldRange, kMaxWorldRange, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::Checkbox(T("Also while the minimap is hidden (only while the chapter clock runs)",
+                      "미니맵을 끈 동안에도 표시 (챕터 시간이 흐르는 동안만)"),
+                    &s.worldWithoutMap);
+    ImGui::SeparatorText(T("Close-up zoom", "가까이 확대"));
+    ImGui::SliderFloat(T("Zoom from", "확대 시작 거리"), &s.zoomDistance, kMinZoomDistance, kMaxZoomDistance, "%.0f m",
                        ImGuiSliderFlags_AlwaysClamp);
-    ImGui::TextWrapped("%s", T("Faded markers are on another floor.", "흐린 표식은 다른 층에 있습니다."));
-    ImGui::SeparatorText(T("Size and opacity", "크기와 불투명도"));
-    ImGui::SliderFloat(T("Marker size", "표식 크기"), &s.markerSize, kMinMarker, kMaxMarker, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
-                       ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderFloat(T("Name size", "이름 크기"), &s.nameSize, kMinName, kMaxName, T("%.0f px at 1080p", "1080p 기준 %.0f px"),
-                       ImGuiSliderFlags_AlwaysClamp);
-    float opacity[2] = {s.markerOpacity * 100, s.nameOpacity * 100};
-    if (ImGui::SliderFloat(T("Marker opacity", "표식 불투명도"), &opacity[0], kMinOpacity * 100, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-        s.markerOpacity = opacity[0] / 100;
-    if (ImGui::SliderFloat(T("Name opacity", "이름 불투명도"), &opacity[1], kMinOpacity * 100, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-        s.nameOpacity = opacity[1] / 100;
-    ImGui::SeparatorText(T("Chapter-specific", "특정 챕터 전용"));
+    ImGui::SliderFloat(T("Zoom at most", "최대 확대"), &s.zoomMax, kMinZoomMax, kMaxZoomMax, "x%.1f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::TextDisabled("%s", T("Pick the markers to zoom in the Per-marker settings table.", "확대할 표식은 표식별 설정 표에서 고릅니다."));
+    ImGui::TextDisabled("%s", T("Game-view markers can be seen through walls.", "실제 위치 표식은 벽 너머에서도 보입니다."));
+    ImGui::PopID();
+}
+static void chapter_section(Settings &s) {
     panel_icon(IconPlayerArrow);
     ImGui::Checkbox(T("Keep markers while the minimap shows GPS UNAVAILABLE (you: green arrow)",
                       "미니맵이 GPS UNAVAILABLE일 때도 표식 유지 (내 위치와 방향은 초록 화살표)"),
@@ -943,6 +1109,22 @@ static void map_tab(Settings &s) {
         ImGui::Checkbox(T("Names on the 3-1 full map", "3-1 전체 지도에서 이름 표시"), &s.fullMapNames);
         ImGui::Unindent();
     }
+}
+static void map_tab(Settings &s) {
+    ImGui::Checkbox(T("Show markers", "표식 표시"), &s.enabled);
+    all_markers_combo(s);
+    if (ImGui::CollapsingHeader(T("Markers", "표식 종류"), ImGuiTreeNodeFlags_DefaultOpen))
+        markers_section(s);
+    if (ImGui::CollapsingHeader(T("Minimap", "미니맵 표시")))
+        minimap_section(s);
+    if (ImGui::CollapsingHeader(T("Game view", "실제 위치 표시")))
+        world_section(s);
+    if (ImGui::CollapsingHeader(T("Per-marker settings: other floors, close-up zoom", "표식별 설정: 다른 층, 가까이 확대"))) {
+        ImGui::Checkbox(T("Names of faded markers on another floor", "다른 층의 흐린 표식 이름"), &s.otherFloorNames);
+        group_table(s);
+    }
+    if (ImGui::CollapsingHeader(T("Chapter-specific", "특정 챕터 전용")))
+        chapter_section(s);
 }
 static void settings_tab(Settings &s) {
     const char *languages[] = {T("Auto (Windows language)", "자동 (Windows 언어)"), "English", "한국어"};
@@ -1106,7 +1288,9 @@ void draw_overlay(IDirect3DDevice9 *device, bool panelOpen) {
     if (mapOpacity > 0) {
         ImDrawList *draw = ImGui::GetBackgroundDrawList();
         const int first = draw->VtxBuffer.Size;
-        draw_map(s, settings, font);
+        draw_world_pass(s, settings, font);
+        if (!s.mapHidden)
+            draw_map(s, settings, font);
         if (mapOpacity < MapFade::durationMs)
             for (int i = first; i < draw->VtxBuffer.Size; i++) {
                 ImU32 &color = draw->VtxBuffer[i].col;
