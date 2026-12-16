@@ -29,7 +29,7 @@ English | [한국어](README.ko.md)
 | ✕ red | Enemy | ordinary enemies |
 | ✕ white | Chicken | shown with enemies (`Enemy` setting) |
 | ⊗ red | Elite enemy | e.g. Executioner, Chainsaw, Gatling Gun and Giant Majini, Guardian of Insanity, Reaper |
-| ➤ pink | AI partners | Second and third Battle Buddy partners in The Mercenaries and The Mercenaries Reunion. In Versus only your team's. Every AI partner, including the game's own, gets an HP bar above its head: green, yellow, red, and a blinking red frame while dying. On the minimap it appears once the partner is hurt |
+| ➤ pink | AI partners | Second and third Battle Buddy partners in The Mercenaries and The Mercenaries Reunion. In Versus only your team's. Not shown in the campaign. Every AI partner, including the game's own, gets an HP bar above its head: green, yellow, red, and a blinking red frame while dying. On the minimap it appears once the partner is hurt |
 | □ colored square | Container (fixed item) | color and name of the item inside |
 | □ white square | Container (random item) | decided when it breaks |
 | ★ blue | BSAA emblem | emblems you shoot to collect; found counts appear under the minimap |
