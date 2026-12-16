@@ -9,7 +9,6 @@
 - Game-view markers sit at the middle of their object instead of a fixed height.
 - Game-view markers can also stay while the minimap is hidden.
 - Each part of the chapter stats line can be turned off.
-- Elevators no longer show an examine marker.
 
 To update, replace `RE5.AnnotatedMap.asi` in the game folder. Your `RE5.AnnotatedMap.ini` settings can stay; new settings use their defaults.
 

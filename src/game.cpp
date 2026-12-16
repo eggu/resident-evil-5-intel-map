@@ -104,9 +104,6 @@ static const unsigned kCurrentAction = 0x10f8;
 // Doors (uOmDoor and its uOmDoorClassic children, uOm0202_Door): an examine area at one is the door's own message
 // ("locked", "won't open from this side"), not something to examine, so it is not drawn.
 static const uintptr_t kDoorDti = 0x11fb2fc, kDoor0202Dti = 0x12019c8;
-// Elevators and lifts (uOmElevator and its uOm08b*/S203/S303/S309 children, uOm0892_Lift): the examine area at one is
-// the ride or call button and shows no message (user report 2026-12-16), so it is skipped like a door's.
-static const uintptr_t kElevatorDti = 0x11fbbd8, kLiftDti = 0x11ff2c8;
 static const unsigned kItemLinkA = 0x1afe, kItemLinkB = 0x1b00, kItemSetType = 0x1afc;
 // SetType 7: an item broken by a shot instead of picked up (0xa7a60b). Only the Lost in Nightmares score stars
 // (0x428/0x429, 21 placed in s700-s706) use it; the achievement asks for 18.
@@ -636,8 +633,7 @@ struct Spots {
         return false;
     }
 };
-// use: use-item spots and moving objects (drawn as important); breaks: breakables giving no item; doors (and
-// elevators); files:
+// use: use-item spots and moving objects (drawn as important); breaks: breakables giving no item; doors; files:
 // document items (the examine area beside one is its "read document" prompt, so only the document is drawn).
 struct SpotSet { Spots use, breaks, doors, files; };
 static void capture_areas(BYTE *map, Snapshot &s, const Settings &settings, const SpotSet &spots) {
@@ -1046,11 +1042,6 @@ static bool door_class(BYTE *dti) {
     return (class_named(kDoorDti, "uOmDoor", ok) && derives_from(dti, kDoorDti)) ||
            (class_named(kDoor0202Dti, "uOm0202_Door", ok0202) && derives_from(dti, kDoor0202Dti));
 }
-static bool elevator_class(BYTE *dti) {
-    static int ok = -1, okLift = -1;
-    return (class_named(kElevatorDti, "uOmElevator", ok) && derives_from(dti, kElevatorDti)) ||
-           (class_named(kLiftDti, "uOm0892_Lift", okLift) && derives_from(dti, kLiftDti));
-}
 static bool coop_spot(BYTE *dti) {
     static int ok[kCoopClassCount] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};
     for (int i = 0; i < kCoopClassCount; i++)
@@ -1333,7 +1324,7 @@ static void capture(BYTE *map, const Settings &settings, bool noise, bool mapHid
                         s.markers[s.markerCount - 1].source = dti_name(dti), s.markers[s.markerCount - 1].action = (uint32_t)current_action(unit);
                 continue;
             }
-            if (door_class(dti) || elevator_class(dti)) {
+            if (door_class(dti)) {
                 spots.doors.add(unit);
                 continue;
             }
