@@ -1,3 +1,17 @@
+# RE5 Intel Map 1.3.0
+
+- AI partners show an HP bar: green, yellow, red, and a blinking red frame while dying. This covers the game's own partner and the second and third partners added by Battle Buddy. In the game view the arrow and the bar sit above the partner's head and grow when close. On the minimap the bar appears once the partner is hurt. In Versus only your team's AI partners are shown.
+- AI partners are shown on the minimap and in the game view by default, with their own size setting.
+- New settings panel layout with four tabs: **Markers**, **Minimap and game view**, **Info** and **Mod**. Every marker category is set in one table.
+- Marker and name size and opacity can be set separately for the minimap and the game view, and names can be turned off for each.
+- Markers on another floor can be hidden, faded or shown, separately for the minimap and the game view.
+- Close-up zoom: game-view markers grow as you approach them, chosen per category.
+- Game-view markers sit at the middle of their object instead of a fixed height.
+- Game-view markers can also stay while the minimap is hidden.
+- Each part of the chapter stats line can be turned off.
+
+To update, replace `RE5.AnnotatedMap.asi` in the game folder. Your `RE5.AnnotatedMap.ini` settings can stay; new settings use their defaults.
+
 # RE5 Intel Map 1.2.0
 
 - New display option **Game view only** for every marker category, and **All markers at once** in **F7 → Map** to set every category together.
