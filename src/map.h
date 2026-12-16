@@ -33,7 +33,7 @@ static const char *const statKeys[StatCount] = {"Time", "Accuracy", "Kills", "De
 struct Settings {
     Settings() {
         for (int g = 0; g < GroupCount; g++)
-            floorMap[g] = FloorFaded, floorWorld[g] = FloorShown, zoom[g] = false;
+            floorMap[g] = FloorFaded, floorWorld[g] = FloorShown, zoom[g] = g == GroupPartner;
         for (bool &part : stat)
             part = true;
     }
@@ -45,11 +45,14 @@ struct Settings {
     bool stat[StatCount];
     // Game-view markers while the minimap is hidden (captured from the map update, only while the chapter clock runs).
     bool worldWithoutMap = false;
+    bool worldNames = true; // game-view names (names: the minimap's)
+    bool partnerHealthMap = true, partnerHealthWorld = true; // AI partner HP bars (the minimap one only once hurt)
+    float partnerScaleMap = 1, partnerScaleWorld = 1; // AI partner arrow and HP bar size (x1: kPartnerBase times the marker size)
     bool enabled = true, names = true, offMap = true, developer = false;
     bool diagnosticLog = false; // log record changes and vanished items (finding where the game keeps treasure records)
     bool checkpoints = false, doors = false, events = false; // scenario area quads (developer settings)
     MarkerDisplay randomCrates = MarkerMap, emblems = MarkerBoth, scoreStars = MarkerBoth, missingTreasure = MarkerBoth;
-    MarkerDisplay enemies = MarkerMap, eliteEnemies = MarkerMap, partners = MarkerMap;
+    MarkerDisplay enemies = MarkerMap, eliteEnemies = MarkerMap, partners = MarkerBoth;
     MarkerDisplay timeBonus = MarkerMap, comboBonus = MarkerMap, examine = MarkerMap, devices = MarkerMap, coop = MarkerMap;
     float worldRange = 30;                   // meters
     TreasureHighlight newTreasures = TreasuresNotHeld; // treasure names in pink: kinds never obtained, or not held now
@@ -79,6 +82,7 @@ struct Settings {
 static const float kMinMarker = 2, kMaxMarker = 20, kMinName = 8, kMaxName = 36, kMaxGuiScale = 10, kMinOpacity = .1f;
 static const float kMinWorldRange = 5, kMaxWorldRange = 200; // meters
 static const float kMaxNoiseZoom = 4;
+static const float kMinPartnerScale = .5f, kMaxPartnerScale = 3, kPartnerBase = 2;
 static const float kMinZoomDistance = 1, kMaxZoomDistance = 30, kMinZoomMax = 1, kMaxZoomMax = 5;
 Settings current();
 void set_settings(const Settings &s);
@@ -139,8 +143,10 @@ struct Snapshot {
     int localPlayer, ownStats; // ownStats: the stats entry of the character played
     // The Mercenaries: score so far, its rank (0 = SS ... 5 = D) and the score the next rank needs (-1 at SS).
     struct Mercenaries { bool valid; int score, rank, next, kills; } merce;
-    struct PartnerPosition { float x, y, aheadX, aheadY, world[3]; } extraPartners[2];
-    int extraPartnerCount;
+    // AI partners in player slots 1-3 (slot 1: the game's own partner, whose minimap arrow the game draws; 2-3: Battle Buddy's).
+    // hp <= 1 while Dying (HP +0x1364, max +0x1366, as Battle Buddy reads them).
+    struct Partner { float x, y, aheadX, aheadY, world[3], head; int hp, maxHp; bool gameArrow; } partners[3]; // head: top, cm
+    int partnerCount;
     Marker markers[kMaxMarkers];
     Area areas[kMaxAreas];
     NearObject objects[kMaxObjects];

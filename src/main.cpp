@@ -163,6 +163,11 @@ static void load_settings() {
     s.worldMarkerOpacity = ini_float("Map", "WorldMarkerOpacity", s.markerOpacity * 100, kMinOpacity * 100, 100) / 100;
     s.worldNameOpacity = ini_float("Map", "WorldNameOpacity", s.nameOpacity * 100, kMinOpacity * 100, 100) / 100;
     s.worldWithoutMap = ini_bool("Map", "WorldWithoutMinimap", d.worldWithoutMap);
+    s.worldNames = ini_bool("Map", "WorldNames", s.names); // an older INI keeps ItemNames for both
+    s.partnerHealthMap = ini_bool("Map", "PartnerHealthMap", d.partnerHealthMap);
+    s.partnerHealthWorld = ini_bool("Map", "PartnerHealthWorld", d.partnerHealthWorld);
+    s.partnerScaleMap = ini_float("Map", "PartnerSizeMap", d.partnerScaleMap, kMinPartnerScale, kMaxPartnerScale);
+    s.partnerScaleWorld = ini_float("Map", "PartnerSizeWorld", d.partnerScaleWorld, kMinPartnerScale, kMaxPartnerScale);
     s.zoomDistance = ini_float("Map", "ZoomDistance", d.zoomDistance, kMinZoomDistance, kMaxZoomDistance);
     s.zoomMax = ini_float("Map", "ZoomMax", d.zoomMax, kMinZoomMax, kMaxZoomMax);
     for (int g = 0; g < GroupCount; g++) {
@@ -205,6 +210,11 @@ void save_settings() {
                "WorldMarkerOpacity=%g\nWorldNameOpacity=%g\n",
             kMinMarker, kMaxMarker, kMinName, kMaxName, kMinOpacity * 100, s.worldMarkerSize, s.worldNameSize, s.worldMarkerOpacity * 100,
             s.worldNameOpacity * 100);
+    fprintf(f, "; Names next to the game-view markers (ItemNames: the minimap's)\nWorldNames=%d\n", s.worldNames);
+    fprintf(f, "; AI partner HP bars: minimap (only once hurt) and game view\nPartnerHealthMap=%d\nPartnerHealthWorld=%d\n",
+            s.partnerHealthMap, s.partnerHealthWorld);
+    fprintf(f, "; AI partner arrow and HP bar size multiplier (%g-%g): minimap, game view\nPartnerSizeMap=%g\nPartnerSizeWorld=%g\n",
+            kMinPartnerScale, kMaxPartnerScale, s.partnerScaleMap, s.partnerScaleWorld);
     fprintf(f, "; 1: game-view markers also while the minimap is hidden (only while the chapter clock runs)\nWorldWithoutMinimap=%d\n",
             s.worldWithoutMap);
     fprintf(f, "; Close-up zoom ([Zoom]): game-view markers grow from ZoomDistance meters (%g-%g) to ZoomMax times (%g-%g) at 0 m\n"

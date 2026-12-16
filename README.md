@@ -29,7 +29,7 @@ English | [한국어](README.ko.md)
 | ✕ red | Enemy | ordinary enemies |
 | ✕ white | Chicken | shown with enemies (`Enemy` setting) |
 | ⊗ red | Elite enemy | e.g. Executioner, Chainsaw, Gatling Gun and Giant Majini, Guardian of Insanity, Reaper |
-| ➤ pink | Additional AI partner | Second and third Battle Buddy partners in The Mercenaries and The Mercenaries Reunion |
+| ➤ pink | AI partners | Second and third Battle Buddy partners in The Mercenaries and The Mercenaries Reunion. In Versus only your team's. Every AI partner, including the game's own, gets an HP bar above its head: green, yellow, red, and a blinking red frame while dying. On the minimap it appears once the partner is hurt |
 | □ colored square | Container (fixed item) | color and name of the item inside |
 | □ white square | Container (random item) | decided when it breaks |
 | ★ blue | BSAA emblem | emblems you shoot to collect; found counts appear under the minimap |
@@ -72,7 +72,7 @@ In the Markers tab, marker categories use `0` for off, `1` for minimap only, `3`
 | Key | Default | Description |
 |---|---|---|
 | `Enabled` | `1` | Show markers |
-| `ItemNames` | `1` | Item names |
+| `ItemNames` | `1` | Minimap item names |
 | `OtherFloorNames` | `1` | Names of the faded markers on another floor |
 | `EdgeArrows` | `1` | Arrows on the minimap edge for items outside it |
 | `DuringGpsNoise` | `1` | Keep markers while the minimap shows "GPS UNAVAILABLE"; you appear as a green arrow |
@@ -90,16 +90,20 @@ In the Markers tab, marker categories use `0` for off, `1` for minimap only, `3`
 | `NameOpacity` | `100` | Opacity of the minimap names, in percent (10–100) |
 | `WorldMarkerSize`, `WorldNameSize` | `4`, `14` | Size of the game-view markers and names (missing keys use `MarkerSize` and `NameSize`) |
 | `WorldMarkerOpacity`, `WorldNameOpacity` | `100` | Opacity of the game-view markers and names (missing keys use the minimap values) |
+| `WorldNames` | `1` | Game-view names (a missing key uses `ItemNames`) |
+| `PartnerHealthMap`, `PartnerHealthWorld` | `1` | AI partner HP bars on the minimap and in the game view |
+| `PartnerSizeMap`, `PartnerSizeWorld` | `1` | Size multiplier of the AI partner arrow and HP bar on the minimap and in the game view (0.5–3) |
 | `WorldWithoutMinimap` | `0` | Show game-view markers while the minimap is hidden. They appear only while the chapter clock runs |
 | `ZoomDistance`, `ZoomMax` | `5`, `3` | Close-up zoom: game-view markers grow from this distance (meters, 1–30) up to this many times (1–5) at 0 m |
 | `Language` | `en` | `en`, `ko`, or `auto` (Windows language). Korean needs a Hangul font in Windows |
 | `GuiScale` | `0` | `0` fits the screen. Change it only if markers do not line up with the minimap |
 | Item categories | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other`. A container with fixed contents follows its item category |
-| Other marker categories | `1` | `RandomContainer`, `Enemy`, `EliteEnemy`, `TimeBonus`, `ComboBonus`, `ExtraPartner` |
+| Other marker categories | `1` | `RandomContainer`, `Enemy`, `EliteEnemy`, `TimeBonus`, `ComboBonus` |
+| `ExtraPartner` | `5` | AI partners (minimap and game view) |
 | Collection markers | `5` | `Emblem`, `ScoreStar`, `MissingTreasure`. Missing treasures follow the collection rule selected under `NewTreasures` (never obtained when highlighting is off) |
 | `[Areas]` marker categories | `1` | `Examine`, `Device`, `Coop` |
 | `[OtherFloorMap]`, `[OtherFloorWorld]` | `1`, `2` | Markers on another floor, per category key above, on the minimap and in the game view: `0` hidden, `1` faded, `2` shown |
-| `[Zoom]` | `0` | `1` makes that category's game-view marker grow when close (per category key above) |
+| `[Zoom]` | `0` (`ExtraPartner`: `1`) | `1` makes that category's game-view marker grow when close (per category key above) |
 | `NewTreasures` | `2` | Treasure names in pink. `0` off, `1` kinds never obtained, `2` kinds not held now |
 | `PanelKey` | `F7` | Settings panel key (`F1`–`F24`, a letter or a digit). Restart after changing |
 

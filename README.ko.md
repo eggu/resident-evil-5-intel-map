@@ -29,7 +29,7 @@
 | ✕ 빨강 | 적 | 일반 적 |
 | ✕ 흰색 | 닭 | 적 설정(`Enemy`)을 따름 |
 | ⊗ 빨강 | 강적 | 처형·전기톱·개틀링·자이언트 마지니, 광기의 수호자, 리퍼 등 |
-| ➤ 분홍 | 추가 AI 파트너 | 용병 모드·용병 리유니언에서 Battle Buddy로 추가한 두 번째와 세 번째 파트너 |
+| ➤ 분홍 | AI 파트너 | 용병 모드·용병 리유니언에서 Battle Buddy로 추가한 두 번째와 세 번째 파트너. 대결 모드에서는 내 팀만 표시합니다. 게임 본래 파트너를 포함한 모든 AI 파트너의 머리 위에 HP 막대(초록·노랑·빨강, 쓰러지면 빨간 테두리가 깜빡임)가 붙습니다. 미니맵에서는 다쳤을 때만 보입니다 |
 | □ 색 사각형 | 상자(내용 고정) | 안의 아이템 색·이름 |
 | □ 흰 사각형 | 상자(내용 무작위) | 부술 때 결정 |
 | ★ 파랑 | BSAA 엠블럼 | 쏘아서 모으는 엠블럼. 찾은 수는 미니맵 아래에 표시 |
@@ -72,7 +72,7 @@ INI를 직접 편집할 때는 게임을 종료한 상태에서 하세요.
 | 항목 | 기본값 | 설명 |
 |---|---|---|
 | `Enabled` | `1` | 전체 표시 |
-| `ItemNames` | `1` | 아이템 이름 |
+| `ItemNames` | `1` | 미니맵 아이템 이름 |
 | `OtherFloorNames` | `1` | 다른 층의 흐린 표식 이름 표시 |
 | `EdgeArrows` | `1` | 미니맵 밖 아이템을 가장자리 화살표로 표시 |
 | `DuringGpsNoise` | `1` | 미니맵이 "GPS UNAVAILABLE"일 때도 표식 유지, 내 위치는 초록 화살표 |
@@ -90,16 +90,20 @@ INI를 직접 편집할 때는 게임을 종료한 상태에서 하세요.
 | `NameOpacity` | `100` | 미니맵 이름의 불투명도(퍼센트, 10–100) |
 | `WorldMarkerSize`, `WorldNameSize` | `4`, `14` | 게임 화면 표식과 이름의 크기(키가 없으면 `MarkerSize`, `NameSize` 값) |
 | `WorldMarkerOpacity`, `WorldNameOpacity` | `100` | 게임 화면 표식과 이름의 불투명도(키가 없으면 미니맵 값) |
+| `WorldNames` | `1` | 게임 화면 이름 (키가 없으면 `ItemNames` 값을 씀) |
+| `PartnerHealthMap`, `PartnerHealthWorld` | `1` | 미니맵과 게임 화면의 AI 파트너 HP 막대 |
+| `PartnerSizeMap`, `PartnerSizeWorld` | `1` | 미니맵과 게임 화면의 AI 파트너 화살표·HP 막대 크기 배율(0.5–3) |
 | `WorldWithoutMinimap` | `0` | 미니맵을 끈 동안에도 게임 화면 표식 표시. 챕터 시간이 흐르는 동안에만 나타남 |
 | `ZoomDistance`, `ZoomMax` | `5`, `3` | 가까이 확대: 이 거리(미터, 1–30)부터 게임 화면 표식이 커져 0 m에서 이 배율(1–5)이 됨 |
 | `Language` | `en` | `en`, `ko`, `auto`(Windows 언어). 한국어는 Windows에 한글 글꼴이 있어야 함 |
 | `GuiScale` | `0` | `0`이면 화면 크기에 맞춤. 표식 위치가 미니맵과 어긋날 때만 바꾸세요 |
 | 아이템 분류 | `1` | `Weapon`, `Ammo`, `Recovery`, `Treasure`, `Key`, `Special`, `File`, `Other`. 내용물이 정해진 상자는 해당 아이템 분류를 따릅니다 |
-| 기타 표식 분류 | `1` | `RandomContainer`, `Enemy`, `EliteEnemy`, `TimeBonus`, `ComboBonus`, `ExtraPartner` |
+| 기타 표식 분류 | `1` | `RandomContainer`, `Enemy`, `EliteEnemy`, `TimeBonus`, `ComboBonus` |
+| `ExtraPartner` | `5` | AI 파트너 (미니맵과 게임 화면) |
 | 수집 표식 | `5` | `Emblem`, `ScoreStar`, `MissingTreasure`. 없는 보물은 `NewTreasures`의 수집 기준을 따릅니다(강조가 꺼져 있으면 한 번도 얻지 못한 종류) |
 | `[Areas]` 표식 분류 | `1` | `Examine`, `Device`, `Coop` |
 | `[OtherFloorMap]`, `[OtherFloorWorld]` | `1`, `2` | 다른 층 표식을 위 분류 키별로 미니맵과 게임 화면에서 `0` 숨김, `1` 흐리게, `2` 그대로 표시 |
-| `[Zoom]` | `0` | `1`이면 그 분류의 게임 화면 표식이 가까울수록 커짐(위 분류 키별) |
+| `[Zoom]` | `0` (`ExtraPartner`: `1`) | `1`이면 그 분류의 게임 화면 표식이 가까울수록 커짐(위 분류 키별) |
 | `NewTreasures` | `2` | 보물 이름을 분홍색으로 표시합니다. `0` 끔, `1` 한 번도 얻지 못한 종류, `2` 현재 갖고 있지 않은 종류 |
 | `PanelKey` | `F7` | 설정 화면 키(`F1`–`F24`, 글자·숫자 하나). 변경 후 재실행 |
 

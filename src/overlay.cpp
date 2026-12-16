@@ -326,6 +326,28 @@ static void draw_partner_arrow(ImDrawList *d, ImVec2 p, ImVec2 ahead, float r, I
     d->AddPolyline(points, 4, kOutline, ImDrawFlags_Closed, 1.f);
 }
 
+// AI partner HP: a bar centered on x with its top at y; green, yellow, red by thirds (ponytail: the HUD's own thresholds
+// unchecked). Dying (HP 1): an empty bar with a blinking red frame.
+static void draw_health_bar(ImDrawList *d, float x, float y, float width, float height, int hp, int maxHp) {
+    if (maxHp <= 0)
+        return;
+    ImVec2 a(x - width / 2, y), b(x + width / 2, y + height);
+    d->AddRectFilled(ImVec2(a.x - 1, a.y - 1), ImVec2(b.x + 1, b.y + 1), kOutline);
+    if (hp <= 1) {
+        if (fmodf((float)ImGui::GetTime(), .8f) < .5f)
+            d->AddRect(ImVec2(a.x - 1, a.y - 1), ImVec2(b.x + 1, b.y + 1), IM_COL32(230, 40, 40, 255), 0, 0, 2);
+        return;
+    }
+    float ratio = fminf(1, (float)hp / maxHp);
+    ImU32 color = ratio > 2 / 3.f ? IM_COL32(70, 200, 80, 255) : ratio > 1 / 3.f ? IM_COL32(230, 200, 50, 255) : IM_COL32(230, 40, 40, 255);
+    d->AddRectFilled(a, ImVec2(a.x + width * ratio, b.y), color);
+}
+static void draw_health_numbers(ImDrawList *d, float x, float y, const Snapshot::Partner &partner) { // developer: check the offsets
+    char label[24];
+    snprintf(label, sizeof label, "%d/%d", partner.hp, partner.maxHp);
+    add_text(d, ImVec2(x, y), 0xffffffff, label);
+}
+
 // ---- BSAA emblem: five-pointed star ----
 static const ImU32 kEmblemColor = 0xfff0c050; // ABGR light blue
 static void fill_star(ImDrawList *d, ImVec2 p, float r, ImU32 color) {
@@ -389,7 +411,7 @@ static float banded_text(ImDrawList *d, ImVec2 at, float size, ImU32 color, cons
 // Game-view icons sit at the middle of their object. Only positions are read, no sizes: a pickup, emblem or bonus is
 // small, so its position is its middle; a chicken's middle is about 20 cm up; anything else stands on its position
 // (enemies, partners, crates, devices, co-op points, examine areas) and is drawn 1 m up.
-static const float kSmallLift = 0, kChickenLift = 20, kDefaultLift = 100; // cm
+static const float kSmallLift = 0, kChickenLift = 20, kDefaultLift = 100, kHeadLift = 15; // cm
 static float world_lift(MarkerKind kind) {
     switch (kind) {
     case KindItem:
@@ -516,12 +538,22 @@ static void draw_world(const Snapshot &s, const Settings &settings, const FontTe
         floor_fade(d, from, alpha);
     }
     if (in_world(settings.partners))
-        for (int i = 0; i < s.extraPartnerCount; i++) {
-            const float *w = s.extraPartners[i].world;
+        for (int i = 0; i < s.partnerCount; i++) {
+            const auto &partner = s.partners[i];
+            const float *w = partner.world;
             ImVec2 p;
             float meters;
-            if (world_screen_point(s, settings, w[0], w[1] + kDefaultLift, w[2], p, meters))
-                draw_partner_arrow(d, p, ImVec2(p.x, p.y - 1), world_radius(settings, GroupPartner, meters) * 1.7f / 1.4f, kPartnerColor);
+            if (!world_screen_point(s, settings, w[0], partner.head + kHeadLift, w[2], p, meters))
+                continue;
+            float r = world_radius(settings, GroupPartner, meters) * 1.7f / 1.4f * settings.partnerScaleWorld * kPartnerBase;
+            p.y -= r; // the arrow's tip just above the head
+            draw_partner_arrow(d, p, ImVec2(p.x, p.y + 1), r, kPartnerColor);
+            if (!settings.partnerHealthWorld)
+                continue;
+            float height = fmaxf(3, r * .35f), top = p.y - r - 3 - height;
+            draw_health_bar(d, p.x, top, fmaxf(24, r * 3), height, partner.hp, partner.maxHp);
+            if (settings.developer)
+                draw_health_numbers(d, p.x + fmaxf(12, r * 1.5f) + 4, top - text_height() / 2, partner);
         }
     float u, v;
     if (settings.developer && project_view(s.viewProj, s.playerWorld[0], s.playerWorld[1], s.playerWorld[2], u, v)) {
@@ -727,6 +759,7 @@ static void draw_world_pass(const Snapshot &s, const Settings &base, const FontT
     Settings settings = base;
     settings.markerSize = base.worldMarkerSize * textScale;
     settings.nameSize = base.worldNameSize * textScale;
+    settings.names = base.worldNames;
     ImDrawList *draw = ImGui::GetBackgroundDrawList();
     int faded = begin_fade(draw, base.worldNameOpacity);
     draw_world(s, settings, font);
@@ -828,16 +861,21 @@ static void draw_map(const Snapshot &s, const Settings &base, const FontTexture 
                 add_text(draw, ImVec2(p.x - r, p.y + r + 1), color, label);
             }
         }
-    for (int i = 0; !hideAnnotations && on_map(settings.partners) && i < s.extraPartnerCount; i++) {
-        const auto &partner = s.extraPartners[i];
+    for (int i = 0; !hideAnnotations && on_map(settings.partners) && i < s.partnerCount; i++) {
+        const auto &partner = s.partners[i];
         ImVec2 p = h.at(partner.x, partner.y);
-        float arrowSize = r * 1.3f;
+        float size = r * settings.partnerScaleMap * kPartnerBase, arrowSize = size * 1.3f;
         if (clamp_to_rect(p.x, p.y, a.x, a.y, b.x, b.y, arrowSize + 1)) {
-            if (settings.offMap)
-                draw_edge_arrow(draw, p, center, r, kPartnerColor);
-        } else {
-            draw_partner_arrow(draw, p, h.at(partner.aheadX, partner.aheadY), arrowSize, kPartnerColor);
+            if (settings.offMap && !partner.gameArrow)
+                draw_edge_arrow(draw, p, center, size, kPartnerColor);
+            continue;
         }
+        if (!partner.gameArrow) // the game draws the first partner's arrow
+            draw_partner_arrow(draw, p, h.at(partner.aheadX, partner.aheadY), arrowSize, kPartnerColor);
+        if (settings.partnerHealthMap && (partner.hp < partner.maxHp || settings.developer)) // only once hurt
+            draw_health_bar(draw, p.x, p.y + arrowSize + 2, arrowSize * 2, fmaxf(2, size * .5f), partner.hp, partner.maxHp);
+        if (settings.developer)
+            draw_health_numbers(draw, p.x + arrowSize + 3, p.y - text_height() / 2, partner);
     }
     end_fade(draw, faded, settings.markerOpacity); // the player arrow below stays opaque
     if (s.noise && s.hasPlayer) // the game hides its own arrow during the noise
@@ -1100,8 +1138,6 @@ static void group_rows(Settings &s, const char *title, std::initializer_list<int
     }
 }
 static void markers_tab(Settings &s) {
-    ImGui::Checkbox(T("Item names", "아이템 이름"), &s.names);
-    ImGui::SameLine(em(14));
     ImGui::Checkbox(T("Names of faded markers", "흐린 표식 이름"), &s.otherFloorNames);
     const char *highlights[] = {T("Off", "끔"), T("Never obtained", "한 번도 얻지 못한 종류"),
                                 T("Not held (achievement)", "미보유 (도전 과제)")};
@@ -1139,6 +1175,40 @@ static void style_table(Settings &s) {
     ImGui::TableSetupColumn(T("Minimap", "미니맵"), ImGuiTableColumnFlags_WidthFixed, em(9));
     ImGui::TableSetupColumn(T("Game view", "실제 위치"), ImGuiTableColumnFlags_WidthFixed, em(9));
     ImGui::TableHeadersRow();
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("Names", "이름 표시"));
+    ImGui::TableNextColumn();
+    ImGui::Checkbox("##mapNames", &s.names);
+    ImGui::TableNextColumn();
+    ImGui::Checkbox("##worldNames", &s.worldNames);
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("Partner HP", "파트너 HP"));
+    ImGui::TableNextColumn();
+    ImGui::BeginDisabled(!on_map(s.partners));
+    ImGui::Checkbox("##mapHealth", &s.partnerHealthMap);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", T("Shown once the partner is hurt", "파트너가 다쳤을 때만 표시"));
+    ImGui::TableNextColumn();
+    ImGui::BeginDisabled(!in_world(s.partners));
+    ImGui::Checkbox("##worldHealth", &s.partnerHealthWorld);
+    ImGui::EndDisabled();
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("Partner size", "파트너 크기"));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", T("AI partner arrow and HP bar size", "AI 파트너 화살표와 HP 막대 크기"));
+    ImGui::BeginDisabled(!on_map(s.partners));
+    style_cell("##mapPartner", s.partnerScaleMap, kMinPartnerScale, kMaxPartnerScale, "x%.1f", false);
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(!in_world(s.partners));
+    style_cell("##worldPartner", s.partnerScaleWorld, kMinPartnerScale, kMaxPartnerScale, "x%.1f", false);
+    ImGui::EndDisabled();
     float *mapValues[] = {&s.markerSize, &s.nameSize, &s.markerOpacity, &s.nameOpacity};
     float *worldValues[] = {&s.worldMarkerSize, &s.worldNameSize, &s.worldMarkerOpacity, &s.worldNameOpacity};
     const float lo[] = {kMinMarker, kMinName, kMinOpacity, kMinOpacity}, hi[] = {kMaxMarker, kMaxName, 1, 1};
@@ -1148,8 +1218,13 @@ static void style_table(Settings &s) {
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(rows[i]);
+        bool name = i == 1 || i == 3; // greyed out while that side's names are off
+        ImGui::BeginDisabled(name && !s.names);
         style_cell("##map", *mapValues[i], lo[i], hi[i], "%.0f", i >= 2);
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(name && !s.worldNames);
         style_cell("##world", *worldValues[i], lo[i], hi[i], "%.0f", i >= 2);
+        ImGui::EndDisabled();
         ImGui::PopID();
     }
     ImGui::EndTable();

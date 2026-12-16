@@ -905,7 +905,67 @@ static void read_chapter_stats(Snapshot &s) {
                           seconds, s.rankGrades);
     s.rankValid = true;
 }
-static void read_mercenaries(BYTE *map, Snapshot &s, MarkerDisplay partners) {
+// Top of the head: the highest skeleton joint within 40 cm of the body's vertical axis (raised arms stay outside it).
+// Joints: +0x318 array (0x90 each, world position at +0x80), +0x31c id -> index map (0xff none), as Battle Buddy reads them.
+static float head_top(const BYTE *pawn, const float at[3]) {
+    const BYTE *joints = readable(pawn + 0x318, 8) ? get<BYTE *>(pawn, 0x318) : nullptr, *map = joints ? get<BYTE *>(pawn, 0x31c) : nullptr;
+    float top = at[1] + 170; // ponytail: standing height when the skeleton cannot be read
+    if (!map || !readable(map, 0x100))
+        return top;
+    bool found = false;
+    for (int id = 0; id < 0x100; id++) {
+        const BYTE *entry = map[id] == 0xff ? nullptr : joints + map[id] * 0x90;
+        if (!entry || !readable(entry + 0x80, 12))
+            continue;
+        float x = get<float>(entry, 0x80), y = get<float>(entry, 0x84), z = get<float>(entry, 0x88);
+        if (std::isfinite(y) && std::hypot(x - at[0], z - at[2]) < 40 && (!found || y > top))
+            top = y, found = true;
+    }
+    return top;
+}
+// AI partners (controller 1) in the game's player slots: the story or Mercenaries partner in slot 0 or 1 (playing Sheva may put
+// Chris first), Battle Buddy's extra AI in slots 2 and 3. Versus (game mode 1): only your team (+0x2db0), none in a free-for-all.
+static void read_partners(BYTE *map, Snapshot &s, bool versus) {
+    static const uintptr_t kPlayerSlots = 0x11b27dc;
+    static const unsigned kMaxHealth = 0x1366, kTeam = 0x2db0;
+    BYTE *list = readable((void *)kPlayerSlots, 4) ? *(BYTE **)kPlayerSlots : nullptr;
+    if (!readable(list, 0x34))
+        return;
+    BYTE *pawns[4];
+    int team = -1;
+    for (int slot = 0; slot <= 3; slot++) {
+        BYTE *pawn = get<BYTE *>(list, 0x24 + 4 * slot);
+        bool ok = readable(pawn, kRotation + 16) && readable(pawn + kHealth, 4) && readable(pawn + kPawnNumber, kTeam + 1 - kPawnNumber) &&
+                  get<BYTE>(pawn, kPawnNumber) == slot && derives_from(object_dti(pawn), kPlayerDti);
+        pawns[slot] = ok ? pawn : nullptr;
+        if (ok && get<int>(pawn, kController) == 0) // you
+            team = get<BYTE>(pawn, kTeam);
+    }
+    if (versus && team < 0)
+        return;
+    for (int slot = 0; slot <= 3 && s.partnerCount < 3; slot++) {
+        BYTE *pawn = pawns[slot];
+        if (!pawn || get<int>(pawn, kController) != 1 || (versus && get<BYTE>(pawn, kTeam) != team))
+            continue;
+        auto &at = s.partners[s.partnerCount];
+        world_position(pawn, at.world);
+        project_xz(map, s, at.world[0], at.world[2], at.x, at.y);
+        if (!std::isfinite(at.x) || !std::isfinite(at.y))
+            continue;
+        project_ahead(map, s, pawn, at.aheadX, at.aheadY);
+        at.head = head_top(pawn, at.world);
+        at.hp = get<int16_t>(pawn, kHealth);
+        at.maxHp = get<int16_t>(pawn, kMaxHealth);
+        at.gameArrow = slot < 2; // the game draws its own minimap arrow for these
+        s.partnerCount++;
+    }
+}
+static int game_mode() { // 1 Versus, 2 and 5 Mercenaries; -1 unknown
+    BYTE *holder = readable((void *)kModeHolder, 4) ? *(BYTE **)kModeHolder : nullptr;
+    BYTE *info = holder && readable(holder + kModeInfo, 4) ? get<BYTE *>(holder, kModeInfo) : nullptr;
+    return readable(info, kGameMode + 4) ? get<int>(info, kGameMode) : -1;
+}
+static void read_mercenaries(Snapshot &s) {
     BYTE *holder = readable((void *)kModeHolder, 4) ? *(BYTE **)kModeHolder : nullptr;
     BYTE *info = holder && readable(holder + kModeInfo, 4) ? get<BYTE *>(holder, kModeInfo) : nullptr;
     if (!readable(info, kMerceVariant + 1))
@@ -913,24 +973,6 @@ static void read_mercenaries(BYTE *map, Snapshot &s, MarkerDisplay partners) {
     int mode = get<int>(info, kGameMode);
     if (mode != 2 && mode != 5)
         return;
-    // Battle Buddy spawns the extra AI into the game's player slots 2 and 3.
-    static const uintptr_t kPlayerSlots = 0x11b27dc;
-    BYTE *list = partners && readable((void *)kPlayerSlots, 4) ? *(BYTE **)kPlayerSlots : nullptr;
-    if (readable(list, 0x34))
-        for (int slot = 2; slot <= 3; slot++) {
-            BYTE *pawn = get<BYTE *>(list, 0x24 + 4 * slot);
-            if (!readable(pawn, kRotation + 16) || !readable(pawn + kPawnNumber, kController + 4 - kPawnNumber) ||
-                get<BYTE>(pawn, kPawnNumber) != slot || get<int>(pawn, kController) != 1 ||
-                !derives_from(object_dti(pawn), kPlayerDti))
-                continue;
-            auto &at = s.extraPartners[s.extraPartnerCount];
-            world_position(pawn, at.world);
-            project_xz(map, s, at.world[0], at.world[2], at.x, at.y);
-            if (!std::isfinite(at.x) || !std::isfinite(at.y))
-                continue;
-            project_ahead(map, s, pawn, at.aheadX, at.aheadY);
-            s.extraPartnerCount++;
-        }
     bool alone = get<int>(info, kMerceDuo) == 0;
     int table = mode == 2 && alone && get<BYTE>(info, kMerceVariant) ? 2 : alone ? 0 : 1; // as 0x722780
     const int *scores = (const int *)(kMerceRankTables + table * kMerceRanks * 4);
@@ -1354,7 +1396,9 @@ static void capture(BYTE *map, const Settings &settings, bool noise, bool mapHid
     if (worldMarkers)
         read_view(s);
     read_chapter_stats(s);
-    read_mercenaries(map, s, settings.partners);
+    if (settings.partners)
+        read_partners(map, s, game_mode() == 1);
+    read_mercenaries(s);
     if (settings.diagnosticLog)
         record_diagnostics();
     if (mapHidden && !hidden_capture_wanted(s))
